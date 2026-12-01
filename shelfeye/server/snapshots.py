@@ -1,13 +1,14 @@
 """Shelf photos and red "taken" marks for the Shelf view page.
 
-With each reading the camera sends a grid showing which parts of the picture
-changed since its last counted photo (it compares the two photos pixel by
-pixel), and it uploads the counted photo separately.
+The camera uploads each counted photo, and with each reading sends a coarse grid
+showing which parts of the picture changed since its last counted photo.
 
 When a product's count drops, the areas of the picture that changed are where
-the boxes were taken from, so they're marked in red. The camera's own pixel
-comparison is used for the position, not the AI, whose box positions proved too
-imprecise. Marks stay until someone clicks "Seen" on the dashboard.
+the boxes were taken from, so they're marked in red. They're found by comparing
+this photo with the previous one using OpenCV (change_detect.py), which copes with
+lighting changes, shadows and a slightly moved camera; if either photo is missing,
+the camera's grid is used instead. Positions never come from the AI, whose box
+positions proved too imprecise. Marks stay until someone clicks "Seen".
 
 Mark positions are [x0, y0, x1, y1], each 0-1000 across the photo's width/height.
 
@@ -24,8 +25,10 @@ from datetime import datetime, timezone
 from bson.binary import Binary
 from fastapi import APIRouter, Depends, Header, HTTPException, Request, Response
 from pymongo import DESCENDING
+from starlette.concurrency import run_in_threadpool
 
 from auth import check_device_token, current_user
+from change_detect import taken_areas
 from db import database
 
 router = APIRouter()
@@ -103,17 +106,45 @@ def record_reading(db, node_id, reading):
                               "captured_at": reading.captured_at, "seen": False}},
             upsert=True,
         )
-    # One area per box taken at most; several boxes taken side by side come out as one area.
-    taken = sum(-c.delta for c in dropped)
     names = sorted({c.name for c in dropped})
-    label = names[0] if len(names) == 1 else " / ".join(names)
-    for n, box in enumerate(changed_areas(reading.changed_grid, reading.grid_w, reading.grid_h)[:taken]):
-        db.marks.update_one(
-            {"_id": f"{reading.reading_id}:m{n}"},
-            {"$setOnInsert": {"node_id": node_id, "reading_id": reading.reading_id, "box": box, "label": label,
-                              "captured_at": reading.captured_at, "seen": False}},
-            upsert=True,
-        )
+    db.readings.update_one(
+        {"_id": reading.reading_id},
+        {"$set": {"node_id": node_id, "captured_at": reading.captured_at,
+                  "drop_taken": sum(-c.delta for c in dropped),
+                  "drop_label": names[0] if len(names) == 1 else " / ".join(names)}},
+    )
+    place_marks(db, reading.reading_id)
+
+
+def place_marks(db, reading_id):
+    """Draws the red marks for a reading whose counts dropped.
+
+    Uses OpenCV on this photo and the previous one when both are on the server,
+    otherwise the camera's change grid. Runs again when the photo arrives after
+    the reading, so the marks get upgraded to the OpenCV ones."""
+    reading = db.readings.find_one({"_id": reading_id})
+    if not reading or not reading.get("drop_taken") or reading.get("marks_method") == "opencv":
+        return
+    node_id, captured_at = reading["node_id"], reading["captured_at"]
+    areas, method = None, "grid"
+    photo = db.photos.find_one({"_id": reading_id}, {"jpeg": 1})
+    previous = db.photos.find_one({"node_id": node_id, "captured_at": {"$lt": captured_at}, "_id": {"$ne": reading_id}},
+                                  {"jpeg": 1}, sort=[("captured_at", DESCENDING)])
+    if photo and previous:
+        areas = taken_areas(bytes(previous["jpeg"]), bytes(photo["jpeg"]))
+        if areas is not None:
+            method = "opencv"
+    if areas is None:
+        areas = changed_areas(reading.get("changed_grid", ""), reading.get("grid_w", 0), reading.get("grid_h", 0))
+
+    # One area per box taken at most; several boxes taken side by side come out as one area.
+    already_seen = db.marks.find_one({"reading_id": reading_id, "seen": True}) is not None
+    db.marks.delete_many({"reading_id": reading_id})
+    for n, box in enumerate(areas[:reading["drop_taken"]]):
+        db.marks.insert_one({"_id": f"{reading_id}:m{n}", "node_id": node_id, "reading_id": reading_id, "box": box,
+                             "label": reading["drop_label"], "method": method, "captured_at": captured_at,
+                             "seen": already_seen})
+    db.readings.update_one({"_id": reading_id}, {"$set": {"marks_method": method}})
 
 
 # ---------- photos ----------
@@ -134,6 +165,8 @@ async def upload_photo(node_id: str, reading_id: str, request: Request, captured
                   "jpeg": Binary(body), "size": len(body)}},
         upsert=True,
     )
+    # If this count's reading arrived first, redo its marks with OpenCV now that the photo is here.
+    await run_in_threadpool(place_marks, db, reading_id)
     _prune_photos(db, node_id)
     return {"status": "ok"}
 

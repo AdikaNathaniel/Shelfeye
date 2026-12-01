@@ -39,6 +39,11 @@ RTC_DATA_ATTR static time_t lastHeartbeatAt = 0;
 RTC_DATA_ATTR static bool haveLastAnalyzed = false;
 
 static uint8_t* lastAnalyzed = nullptr;  // fingerprint of the last photo we sent to OpenAI
+// lastAnalyzed holds a real fingerprint, possibly saved before a restart. It's what
+// the change grid compares against, so a box taken around a restart still gets a
+// red mark on the Shelf view page. (haveLastAnalyzed, which triggers the start-up
+// count, stays false after a restart.)
+static bool haveBaseline = false;
 static uint8_t* current = nullptr;
 static uint8_t* settled = nullptr;
 
@@ -220,13 +225,16 @@ static void countIfNeeded() {
     retrySoon = true;
   } else {
     log("Counting: %s", reason.c_str());
-    const String grid = haveLastAnalyzed ? imaging::changeGrid(lastAnalyzed, settled) : String();
+    const String grid = haveBaseline ? imaging::changeGrid(lastAnalyzed, settled) : String();
+    if (!haveBaseline) log("No earlier photo to compare with, so this count can't place red marks");
     if (!analyze(jpeg, len, grid)) retrySoon = true;
     else {
       memcpy(lastAnalyzed, settled, imaging::FP_SIZE);
       haveLastAnalyzed = true;
+      haveBaseline = true;
       lastAnalysisAt = time(nullptr);
-      if (cfg.deepSleep) store::saveFingerprint(lastAnalyzed);
+      // Kept in flash, so it survives restarts and reflashing (19 KB, once per count).
+      store::saveFingerprint(lastAnalyzed);
     }
   }
   free(jpeg);
@@ -259,6 +267,9 @@ void setup() {
     lastHeartbeatAt = 0;
   }
   if (haveLastAnalyzed && !store::loadFingerprint(lastAnalyzed)) haveLastAnalyzed = false;
+  // Even after a restart, the last counted photo's fingerprint in flash is the
+  // baseline for red marks (the start-up count itself still happens, as before).
+  haveBaseline = haveLastAnalyzed || store::loadFingerprint(lastAnalyzed);
 
   if (!camera::begin(cfg.frameSize, cfg.jpegQuality)) fail("camera didn't start");
   net::connectWifi(cfg);
