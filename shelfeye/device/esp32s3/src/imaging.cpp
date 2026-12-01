@@ -44,4 +44,23 @@ float changedFraction(const uint8_t* a, const uint8_t* b) {
   return (float)changed / FP_SIZE;
 }
 
+String changeGrid(const uint8_t* before, const uint8_t* after) {
+  const int cellW = FP_WIDTH / GRID_W, cellH = FP_HEIGHT / GRID_H;
+  String grid;
+  grid.reserve(GRID_W * GRID_H);
+  for (int gy = 0; gy < GRID_H; gy++) {
+    for (int gx = 0; gx < GRID_W; gx++) {
+      int changed = 0;
+      for (int y = gy * cellH; y < (gy + 1) * cellH; y++) {
+        for (int x = gx * cellW; x < (gx + 1) * cellW; x++) {
+          const size_t i = (size_t)y * FP_WIDTH + x;
+          if (abs((int)before[i] - (int)after[i]) > PIXEL_DIFF_LEVEL) changed++;
+        }
+      }
+      grid += changed * 100 >= cellW * cellH * GRID_CELL_PERCENT ? '1' : '0';
+    }
+  }
+  return grid;
+}
+
 }  // namespace imaging

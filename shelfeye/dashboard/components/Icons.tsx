@@ -34,6 +34,9 @@ export const ActivityIcon = (p: IconProps) => (
 export const CameraIcon = (p: IconProps) => (
   <Icon {...p}><path d="M4 8h3l2-3h6l2 3h3a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V9a1 1 0 0 1 1-1z" /><circle cx="12" cy="13.5" r="3.5" /></Icon>
 );
+export const ShelfIcon = (p: IconProps) => (
+  <Icon {...p}><path d="M3 4v16M21 4v16M3 11h18M3 20h18" /><rect x="6" y="6" width="4" height="5" rx="0.5" /><rect x="12" y="13" width="4" height="7" rx="0.5" /></Icon>
+);
 export const ChatIcon = (p: IconProps) => (
   <Icon {...p}><path d="M21 11.5a8 8 0 0 1-11.5 7.2L4 20.5l1.8-5.5A8 8 0 1 1 21 11.5z" /><path d="M8.5 11.5h7M8.5 14.5h4" /></Icon>
 );

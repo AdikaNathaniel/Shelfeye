@@ -1,0 +1,2 @@
+# Wi-Fi name and password stay on this computer. Commit wifi_secrets.example.h instead.
+src/wifi_secrets.h

@@ -1,0 +1,3 @@
+The count without the api key does not seem to be consistent.
+The alternative will be to use hard fixed rules but there are medicines that have a rounded case so I doubt that 
+will be efficient.

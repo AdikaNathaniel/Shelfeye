@@ -74,4 +74,28 @@ void flushOutbox(const Config& cfg) {
   }
 }
 
+bool sendPhoto(const Config& cfg, const String& readingId, const String& capturedAt, const uint8_t* jpeg,
+               size_t len) {
+  if (cfg.serverUrl.isEmpty() || !jpeg || !len) return false;
+  String at = capturedAt;
+  at.replace("+", "%2B");  // "+00:00" would arrive as a space
+  HTTPClient http;
+  const String url = cfg.serverUrl + "/api/nodes/" + cfg.nodeId + "/readings/" + readingId + "/photo?captured_at=" + at;
+  if (!conn.begin(http, url, 60000)) return false;
+  http.addHeader("Authorization", "Bearer " + cfg.deviceToken);
+  http.addHeader("Content-Type", "image/jpeg");
+  const uint32_t started = millis();
+  int status = http.POST(const_cast<uint8_t*>(jpeg), len);
+  String body = status > 0 && status != 200 ? http.getString() : "";
+  http.end();
+  if (status != 200) {
+    Serial.printf("Shelf photo not sent (%d %s); the counts are unaffected\n", status,
+                  status < 0 ? HTTPClient::errorToString(status).c_str() : body.substring(0, 120).c_str());
+    conn.close();
+    return false;
+  }
+  Serial.printf("Shelf photo sent (%u KB in %lu ms)\n", (unsigned)(len / 1024), (unsigned long)(millis() - started));
+  return true;
+}
+
 }  // namespace uploader

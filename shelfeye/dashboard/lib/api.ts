@@ -119,6 +119,41 @@ export function knownCameras(data: DashboardData) {
   return [...new Set([...data.nodes.map((n) => n.node_id), ...data.inventory.map((r) => r.node_id)])].sort();
 }
 
+/** An area of the photo, corners each 0-1000 across its width/height: [x0, y0, x1, y1]. */
+export type BoxCorners = [number, number, number, number];
+
+/** Boxes of one product taken in one count, since someone last clicked Seen (see server/snapshots.py). */
+export type Removal = {
+  id: string;
+  name: string;
+  taken: number;
+  previous: number;
+  current: number;
+  captured_at: string;
+};
+
+/** A red mark: an area of the picture that changed when boxes were taken. */
+export type TakenMark = {
+  id: string;
+  box: BoxCorners;
+  label: string; // the product (or products) whose count dropped
+  captured_at: string;
+};
+
+/** What the Shelf view page shows for one camera. */
+export type ShelfViewData = {
+  node_id: string;
+  photo: { reading_id: string; captured_at: string; url: string } | null;
+  // The photo is held on the one where boxes were taken until someone clicks Seen.
+  newer_photo_waiting: boolean;
+  marks: TakenMark[];
+  removals: Removal[];
+};
+
+export const fetchShelfViews = () => getJson<ShelfViewData[]>("/api/shelf-views");
+export const markRemovalsSeen = (nodeId: string) =>
+  postJson<{ marked: number }>(`/api/nodes/${encodeURIComponent(nodeId)}/removals/seen`);
+
 /** One turn in the Chat assistant conversation. */
 export type ChatMessage = { role: "user" | "assistant"; content: string };
 

@@ -1,19 +1,45 @@
 #include "storage.h"
 
 #include <LittleFS.h>
-#include <SD_MMC.h>
 
 #include "board_pins.h"
+
+#if defined(SD_USE_SPI)
+#include <SD.h>
+#include <SPI.h>
+#elif defined(SD_USE_SD_MMC)
+#include <SD_MMC.h>
+#endif
 
 namespace storage {
 
 static fs::FS* mounted = nullptr;
 static bool sd = false;
 
-bool begin() {
+// Mounts the microSD card, however this board wires it. False if there's no card.
+static bool mountSdCard() {
+#if defined(SD_USE_SPI)
+  SPI.begin(SD_SCK_PIN, SD_MISO_PIN, SD_MOSI_PIN, SD_CS_PIN);
+  if (SD.begin(SD_CS_PIN, SPI) && SD.cardType() != CARD_NONE) {
+    mounted = &SD;
+    return true;
+  }
+  SD.end();
+  return false;
+#elif defined(SD_USE_SD_MMC)
   SD_MMC.setPins(SD_CLK_PIN, SD_CMD_PIN, SD_D0_PIN);
   if (SD_MMC.begin("/sdcard", true /* 1-bit mode */) && SD_MMC.cardType() != CARD_NONE) {
     mounted = &SD_MMC;
+    return true;
+  }
+  return false;
+#else
+  return false;  // this board has no card slot
+#endif
+}
+
+bool begin() {
+  if (mountSdCard()) {
     sd = true;
     return true;
   }

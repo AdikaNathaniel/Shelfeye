@@ -1,0 +1,204 @@
+"""Shelf photos and red "taken" marks for the Shelf view page.
+
+With each reading the camera sends a grid showing which parts of the picture
+changed since its last counted photo (it compares the two photos pixel by
+pixel), and it uploads the counted photo separately.
+
+When a product's count drops, the areas of the picture that changed are where
+the boxes were taken from, so they're marked in red. The camera's own pixel
+comparison is used for the position, not the AI, whose box positions proved too
+imprecise. Marks stay until someone clicks "Seen" on the dashboard.
+
+Mark positions are [x0, y0, x1, y1], each 0-1000 across the photo's width/height.
+
+Collections:
+  readings  (extra fields) changed_grid, grid_w, grid_h
+  photos    {_id: reading_id, node_id, captured_at, received_at, jpeg, size}
+  removals  {_id: "<reading_id>:<name>", node_id, reading_id, name, taken, previous, current,
+             captured_at, seen, seen_at, seen_by}                      what was taken, per product
+  marks     {_id: "<reading_id>:m<n>", node_id, reading_id, box, label, captured_at, seen, ...}
+                                                                       where, drawn on the photo
+"""
+from datetime import datetime, timezone
+
+from bson.binary import Binary
+from fastapi import APIRouter, Depends, Header, HTTPException, Request, Response
+from pymongo import DESCENDING
+
+from auth import check_device_token, current_user
+from db import database
+
+router = APIRouter()
+
+MAX_PHOTO_BYTES = 4 * 1024 * 1024
+KEEP_PHOTOS_PER_CAMERA = 5   # plus any photo an unseen mark is drawn on
+MIN_AREA_CELLS = 3           # smaller changed patches are noise (or a shadow)
+MAX_CHANGED_SHARE = 0.5      # more of the picture changed than this: lighting or a bumped camera, so no marks
+
+
+def now_iso():
+    return datetime.now(timezone.utc).isoformat(timespec="seconds")
+
+
+# ---------- where the boxes were taken from ----------
+
+def changed_areas(grid, grid_w, grid_h):
+    """The separate changed areas of the picture, biggest first, as 0-1000 boxes.
+
+    Cells within one cell of each other count as one area, so a box whose plain
+    middle didn't register as changed still comes out as one area. Empty if
+    there's no usable grid, or if so much changed that it must be lighting or a
+    moved camera rather than boxes being taken."""
+    if not grid or grid_w <= 0 or grid_h <= 0 or len(grid) != grid_w * grid_h:
+        return []
+    on = [ch == "1" for ch in grid]
+    if sum(on) > MAX_CHANGED_SHARE * len(on):
+        return []
+    seen = [False] * len(on)
+    areas = []
+    for start in range(len(on)):
+        if not on[start] or seen[start]:
+            continue
+        seen[start] = True
+        stack, cells = [start], []
+        while stack:
+            i = stack.pop()
+            cells.append(i)
+            x, y = i % grid_w, i // grid_w
+            for dy in (-2, -1, 0, 1, 2):  # reach over a one-cell gap
+                for dx in (-2, -1, 0, 1, 2):
+                    xx, yy = x + dx, y + dy
+                    if 0 <= xx < grid_w and 0 <= yy < grid_h:
+                        j = yy * grid_w + xx
+                        if on[j] and not seen[j]:
+                            seen[j] = True
+                            stack.append(j)
+        if len(cells) < MIN_AREA_CELLS:
+            continue
+        xs, ys = [i % grid_w for i in cells], [i // grid_w for i in cells]
+        box = [min(xs) * 1000 // grid_w, min(ys) * 1000 // grid_h,
+               (max(xs) + 1) * 1000 // grid_w, (max(ys) + 1) * 1000 // grid_h]
+        areas.append((len(cells), box))
+    areas.sort(key=lambda a: -a[0])
+    return [box for _, box in areas]
+
+
+def record_reading(db, node_id, reading):
+    """Saves the change grid and, if counts dropped, what was taken and where.
+
+    Safe to repeat for the same reading (the camera retries)."""
+    db.readings.update_one(
+        {"_id": reading.reading_id},
+        {"$set": {"changed_grid": reading.changed_grid, "grid_w": reading.grid_w, "grid_h": reading.grid_h}},
+        upsert=True,
+    )
+    dropped = [c for c in reading.changes if c.delta < 0]
+    if not dropped:
+        return
+    for c in dropped:
+        db.removals.update_one(
+            {"_id": f"{reading.reading_id}:{c.name}"},
+            {"$setOnInsert": {"node_id": node_id, "reading_id": reading.reading_id, "name": c.name,
+                              "taken": -c.delta, "previous": c.previous, "current": c.current,
+                              "captured_at": reading.captured_at, "seen": False}},
+            upsert=True,
+        )
+    # One area per box taken at most; several boxes taken side by side come out as one area.
+    taken = sum(-c.delta for c in dropped)
+    names = sorted({c.name for c in dropped})
+    label = names[0] if len(names) == 1 else " / ".join(names)
+    for n, box in enumerate(changed_areas(reading.changed_grid, reading.grid_w, reading.grid_h)[:taken]):
+        db.marks.update_one(
+            {"_id": f"{reading.reading_id}:m{n}"},
+            {"$setOnInsert": {"node_id": node_id, "reading_id": reading.reading_id, "box": box, "label": label,
+                              "captured_at": reading.captured_at, "seen": False}},
+            upsert=True,
+        )
+
+
+# ---------- photos ----------
+
+@router.post("/api/nodes/{node_id}/readings/{reading_id}/photo")
+async def upload_photo(node_id: str, reading_id: str, request: Request, captured_at: str = "",
+                       authorization: str = Header("")):
+    check_device_token(authorization)
+    body = await request.body()
+    if not body.startswith(b"\xff\xd8"):
+        raise HTTPException(status_code=400, detail="Send the photo as a JPEG")
+    if len(body) > MAX_PHOTO_BYTES:
+        raise HTTPException(status_code=413, detail="Photo too large")
+    db = database()
+    db.photos.update_one(
+        {"_id": reading_id},
+        {"$set": {"node_id": node_id, "captured_at": captured_at or now_iso(), "received_at": now_iso(),
+                  "jpeg": Binary(body), "size": len(body)}},
+        upsert=True,
+    )
+    _prune_photos(db, node_id)
+    return {"status": "ok"}
+
+
+def _prune_photos(db, node_id):
+    """Keeps the newest photos of a camera, and any an unseen mark is drawn on."""
+    keep = {p["_id"] for p in db.photos.find({"node_id": node_id}, {"_id": 1})
+            .sort("captured_at", DESCENDING).limit(KEEP_PHOTOS_PER_CAMERA)}
+    keep |= set(db.removals.distinct("reading_id", {"node_id": node_id, "seen": False}))
+    db.photos.delete_many({"node_id": node_id, "_id": {"$nin": list(keep)}})
+
+
+@router.get("/api/photos/{reading_id}", dependencies=[Depends(current_user)])
+def get_photo(reading_id: str):
+    photo = database().photos.find_one({"_id": reading_id}, {"jpeg": 1})
+    if not photo:
+        raise HTTPException(status_code=404, detail="Photo not found")
+    # A reading's photo never changes, so the browser may keep it.
+    return Response(content=bytes(photo["jpeg"]), media_type="image/jpeg",
+                    headers={"Cache-Control": "private, max-age=86400"})
+
+
+# ---------- the Shelf view page ----------
+
+@router.get("/api/shelf-views", dependencies=[Depends(current_user)])
+def get_shelf_views():
+    """Per camera: the photo to show, unseen red marks on it, and what was taken.
+
+    While a camera has unseen removals, its photo stays on the one where the
+    latest of them was spotted; clicking Seen moves it on to the newest photo."""
+    db = database()
+    node_ids = set(db.nodes.distinct("_id")) | set(db.photos.distinct("node_id"))
+    views = []
+    for node_id in sorted(node_ids):
+        removals = list(db.removals.find({"node_id": node_id, "seen": False}).sort("captured_at", DESCENDING))
+        latest = db.photos.find_one({"node_id": node_id}, {"jpeg": 0}, sort=[("captured_at", DESCENDING)])
+        shown, held = latest, False
+        for removal in removals:  # newest first; fall back if its photo didn't arrive
+            photo = db.photos.find_one({"_id": removal["reading_id"]}, {"jpeg": 0})
+            if photo:
+                shown = photo
+                held = latest is not None and photo["_id"] != latest["_id"]
+                break
+        marks = db.marks.find({"node_id": node_id, "seen": False}).sort("captured_at", DESCENDING)
+        views.append({
+            "node_id": node_id,
+            "photo": {"reading_id": shown["_id"], "captured_at": shown["captured_at"],
+                      "url": f"/api/photos/{shown['_id']}"} if shown else None,
+            "newer_photo_waiting": held,
+            "marks": [{"id": m["_id"], "box": m["box"], "label": m["label"], "captured_at": m["captured_at"]}
+                      for m in marks],
+            "removals": [
+                {"id": r["_id"], "name": r["name"], "taken": r["taken"], "previous": r["previous"],
+                 "current": r["current"], "captured_at": r["captured_at"]}
+                for r in removals
+            ],
+        })
+    return views
+
+
+@router.post("/api/nodes/{node_id}/removals/seen")
+def mark_seen(node_id: str, user=Depends(current_user)):
+    db = database()
+    stamp = {"$set": {"seen": True, "seen_at": now_iso(), "seen_by": user.get("name", "")}}
+    result = db.removals.update_many({"node_id": node_id, "seen": False}, stamp)
+    db.marks.update_many({"node_id": node_id, "seen": False}, stamp)
+    _prune_photos(db, node_id)
+    return {"status": "ok", "marked": result.modified_count}

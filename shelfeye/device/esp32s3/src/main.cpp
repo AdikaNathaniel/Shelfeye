@@ -101,7 +101,9 @@ static bool takePhoto(uint8_t* fp, uint8_t** jpeg = nullptr, size_t* len = nullp
 }
 
 // Counts the products in one photo, saves the result and queues it for the server.
-static bool analyze(const uint8_t* jpeg, size_t len) {
+// `changedGrid` marks which parts of the picture changed since the last count
+// (imaging::changeGrid), or is empty when there's nothing to compare with.
+static bool analyze(const uint8_t* jpeg, size_t len, const String& changedGrid) {
   String capturedAt = net::nowIso();
   String image;
   if (storage::hasSdCard()) {
@@ -139,6 +141,11 @@ static bool analyze(const uint8_t* jpeg, size_t len) {
     for (const Item& item : items) if (item.name == kv.first) label = item.labelText;
     o["label_text"] = label;
   }
+  // Where the picture changed since the last count: the server turns this into
+  // red "taken" marks on the Shelf view page when a count drops.
+  doc["changed_grid"] = changedGrid;
+  doc["grid_w"] = changedGrid.isEmpty() ? 0 : imaging::GRID_W;
+  doc["grid_h"] = changedGrid.isEmpty() ? 0 : imaging::GRID_H;
   JsonArray outChanges = doc["changes"].to<JsonArray>();
   for (const Change& c : changes) {
     JsonObject o = outChanges.add<JsonObject>();
@@ -151,7 +158,16 @@ static bool analyze(const uint8_t* jpeg, size_t len) {
   if (changes.empty()) log("No change in counts");
   String payload;
   serializeJson(doc, payload);
-  store::queue(doc["reading_id"].as<String>(), payload);
+  const String readingId = doc["reading_id"].as<String>();
+  store::queue(readingId, payload);
+
+  // The photo for the dashboard's Shelf view, straight away while it's in memory.
+  if (WiFi.status() == WL_CONNECTED) {
+    esp_task_wdt_reset();  // the OpenAI call before this can take a while; give the upload a full watchdog period
+    live_view::holdOff(true);
+    uploader::sendPhoto(cfg, readingId, capturedAt, jpeg, len);
+    live_view::holdOff(false);
+  }
   return true;
 }
 
@@ -204,7 +220,8 @@ static void countIfNeeded() {
     retrySoon = true;
   } else {
     log("Counting: %s", reason.c_str());
-    if (!analyze(jpeg, len)) retrySoon = true;
+    const String grid = haveLastAnalyzed ? imaging::changeGrid(lastAnalyzed, settled) : String();
+    if (!analyze(jpeg, len, grid)) retrySoon = true;
     else {
       memcpy(lastAnalyzed, settled, imaging::FP_SIZE);
       haveLastAnalyzed = true;

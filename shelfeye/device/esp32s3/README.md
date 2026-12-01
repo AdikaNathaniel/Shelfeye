@@ -5,8 +5,16 @@ firmware for an ESP32-S3 camera board: it photographs the shelf, counts the
 products with OpenAI when the shelf changes, keeps unsent readings in its
 flash storage, and reports to the same ShelfEye server and dashboard.
 
-Written for a generic **ESP32-S3 CAM** board (ESP32-S3, 8 MB flash, 8 MB PSRAM,
-OV3660 or OV2640 camera, microSD slot) with the ESP32-S3-EYE pin layout.
+Two boards are supported. Pick one with `-e` (the DFRobot board is the default):
+
+| Board | `-e` | Pins |
+|---|---|---|
+| **DFRobot ESP32-S3 AI Camera** (DFR1154): GC2145 or OV3660 camera, microSD over SPI | `dfrobot` | from DFRobot's own examples |
+| Generic **ESP32-S3 CAM** (8 MB flash, 8 MB PSRAM, OV3660/OV2640, microSD) | `esp32s3cam` | ESP32-S3-EYE layout |
+
+For example, `pio run -e esp32s3cam -t upload` flashes the generic board. The
+pins for both are in `src/board_pins.h`, and the USB port for each (COM6 and
+COM5 on this computer) is in `platformio.ini`.
 
 ## Secrets stay off the firmware
 
@@ -26,7 +34,8 @@ on a microSD card if one is inserted. `.env` files are in `.gitignore`; only
    pio run -t upload       # builds and flashes the firmware
    pio device monitor      # shows the log
    ```
-   The log should show `Storage: flash`, then `ShelfEye shelf-1 ready`,
+   On a new board, `uploadfs` is required: without it the board has no Wi-Fi or
+   keys. The log should show `Storage: flash`, then `ShelfEye shelf-1 ready`,
    `Counting: first photo since start-up` and the counts a few seconds later.
 
 **Changing a setting later:** edit `data/.env` and run `pio run -t uploadfs`

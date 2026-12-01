@@ -9,7 +9,10 @@ Collections:
   sessions   {_id: token hash, user_id, expires_at}              logins (removed by MongoDB once expired)
   password_resets {_id: token hash, user_id, created_at, expires_at}  forgot-password links (same)
   nodes      {_id: node_id, last_seen, live_view}                cameras
-  readings   {_id: reading_id, node_id, captured_at, image, received_at}
+  readings   {_id: reading_id, node_id, captured_at, image, received_at, changed_grid, grid_w, grid_h}
+  photos     {_id: reading_id, node_id, captured_at, received_at, jpeg, size}   see snapshots.py
+  removals   {_id, node_id, reading_id, name, taken, previous, current, captured_at, seen, ...}
+  marks      {_id, node_id, reading_id, box, label, captured_at, seen, ...}     red marks on the photo
   inventory  {node_id, name, count, label_text, updated_at}      latest count per product
   events     {_id: "<reading_id>:<name>", node_id, name, previous, current, delta, captured_at}
   shelves    {_id, name, name_key, node_id, created_at}
@@ -51,6 +54,10 @@ def _create_indexes(db):
     db.password_resets.create_index("user_id")
     db.inventory.create_index([("node_id", ASCENDING), ("name", ASCENDING)], unique=True)
     db.events.create_index([("captured_at", DESCENDING)])
+    # Shelf view: the latest photo per camera, and unseen "taken" removals and marks.
+    db.photos.create_index([("node_id", ASCENDING), ("captured_at", DESCENDING)])
+    db.removals.create_index([("node_id", ASCENDING), ("seen", ASCENDING), ("captured_at", DESCENDING)])
+    db.marks.create_index([("node_id", ASCENDING), ("seen", ASCENDING), ("captured_at", DESCENDING)])
     # Shelf names are unique ignoring case (name_key is the lowercased name);
     # each camera belongs to at most one shelf.
     db.shelves.create_index("name_key", unique=True)

@@ -19,6 +19,7 @@ from live import router as live_router
 from password_reset import router as password_reset_router
 from settings import read_settings, router as settings_router
 from shelves import router as shelves_router
+from snapshots import record_reading, router as snapshots_router
 
 log = logging.getLogger("uvicorn.error")
 
@@ -42,6 +43,11 @@ class Reading(BaseModel):
     image: str = ""
     items: list[Item]
     changes: list[Change] = []
+    # Which parts of the picture changed since the last counted photo:
+    # grid_w x grid_h cells, row by row, "1" = changed. Empty if unknown.
+    changed_grid: str = ""
+    grid_w: int = 0
+    grid_h: int = 0
 
 
 class Heartbeat(BaseModel):
@@ -58,6 +64,7 @@ app.include_router(settings_router)
 app.include_router(live_router)
 app.include_router(password_reset_router)
 app.include_router(assistant_router)
+app.include_router(snapshots_router)
 
 
 @app.exception_handler(PyMongoError)
@@ -115,6 +122,7 @@ def post_reading(node_id: str, reading: Reading, authorization: str = Header("")
             )
             for c in reading.changes
         ])
+    record_reading(db, node_id, reading)  # red "taken" marks for the Shelf view page
     received_at = now_iso()
     db.nodes.update_one({"_id": node_id}, {"$set": {"last_seen": received_at}}, upsert=True)
     db.readings.update_one(
