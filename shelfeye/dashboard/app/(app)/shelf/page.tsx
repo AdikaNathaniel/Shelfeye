@@ -166,11 +166,6 @@ export default function ShelfViewPage() {
     <div className="shelf-list">
       {failed && <p className="shelf-note error">Can&apos;t reach the server right now, showing the last photos. Retrying…</p>}
       {views.map((v) => <ShelfCard key={v.node_id} view={v} onSeen={load} />)}
-      <p className="muted small">
-        Red marks outline the boxes that are gone from the earlier photo when a count dropped. If no box can be
-        picked out, they show the part of the picture that changed instead, which can also cover something else
-        that moved. No marks appear when the camera&apos;s view changed too much to compare.
-      </p>
     </div>
   );
 }
