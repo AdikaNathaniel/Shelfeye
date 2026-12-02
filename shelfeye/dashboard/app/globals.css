@@ -509,7 +509,6 @@ td.num { font-weight: 700; font-size: 15px; font-variant-numeric: tabular-nums; 
 }
 .chat-input:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
 .chat-send { height: 44px; padding: 0 22px; }
-.chat-note { margin: 8px 2px 0; text-align: center; }
 
 /* ---------- Shelf view ---------- */
 .shelf-list { display: grid; gap: 14px; }

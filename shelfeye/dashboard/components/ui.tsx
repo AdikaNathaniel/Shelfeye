@@ -1,5 +1,5 @@
 // Small presentational pieces shared by the pages.
-import { STOCK_LABEL, StockEvent, StockLevel, clockTime, dayLabel, timeAgo } from "@/lib/api";
+import { STOCK_LABEL, StockEvent, StockLevel, dayLabel, timeAgo, timeAndDate } from "@/lib/api";
 import { useShelfName } from "./DataProvider";
 import { ArrowDownIcon, ArrowUpIcon } from "./Icons";
 
@@ -52,9 +52,11 @@ function EventRow({ event, showDayTime }: { event: StockEvent; showDayTime: bool
       </div>
       <div className="row-end">
         <div className={`delta-num ${taken ? "taken" : "added"}`}>{taken ? `−${-event.delta}` : `+${event.delta}`}</div>
-        <div className="row-sub" title={new Date(event.captured_at).toLocaleString()}>
-          {showDayTime ? clockTime(event.captured_at) : timeAgo(event.captured_at)}
-        </div>
+        {showDayTime ? (
+          <div className="row-sub">{timeAndDate(event.captured_at)}</div>
+        ) : (
+          <div className="row-sub" title={timeAndDate(event.captured_at)}>{timeAgo(event.captured_at)}</div>
+        )}
       </div>
     </li>
   );

@@ -190,10 +190,11 @@ export function clockTime(iso: string) {
 
 const SHORT_MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "June", "July", "Aug", "Sept", "Oct", "Nov", "Dec"];
 
-/** "9:15 AM, Sept 4": the time, then the day of the month. */
+/** "9:15 AM, Sept 4": the time, then the date (with the year if it isn't this year). */
 export function timeAndDate(iso: string) {
   const d = new Date(iso);
-  return `${clockTime(iso)}, ${SHORT_MONTHS[d.getMonth()]} ${d.getDate()}`;
+  const year = d.getFullYear() !== new Date().getFullYear() ? `, ${d.getFullYear()}` : "";
+  return `${clockTime(iso)}, ${SHORT_MONTHS[d.getMonth()]} ${d.getDate()}${year}`;
 }
 
 export function dayLabel(iso: string) {

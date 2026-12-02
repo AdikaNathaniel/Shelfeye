@@ -115,9 +115,6 @@ export default function ChatPage() {
           Send
         </button>
       </form>
-      <p className="chat-note muted small">
-        Answers come from your live shelf data. Double-check anything critical.
-      </p>
     </div>
   );
 }
