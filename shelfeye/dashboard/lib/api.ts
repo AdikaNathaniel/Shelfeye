@@ -165,6 +165,9 @@ export const fetchMe = () => getJson<User>("/api/auth/me");
 export const login = (email: string, password: string) => postJson<User>("/api/auth/login", { email, password });
 export const register = (name: string, email: string, password: string) =>
   postJson<User>("/api/auth/register", { name, email, password });
+/** Changes the account's name and/or email; changing the email needs the current password. */
+export const updateAccount = (changes: { name?: string; email?: string; current_password?: string }) =>
+  sendJson<User>("PATCH", "/api/auth/me", changes);
 export const logout = () => postJson("/api/auth/logout").catch(() => undefined);
 /** Emails a reset link if the account exists. Succeeds either way, so it reveals nothing. */
 export const forgotPassword = (email: string) => postJson("/api/auth/forgot-password", { email });

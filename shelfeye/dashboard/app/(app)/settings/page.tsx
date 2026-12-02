@@ -3,10 +3,10 @@
 import { useEffect, useState } from "react";
 import {
   MAX_KEEP_IMAGES_DAYS, Shelf, UnauthorizedError, createShelf, deleteShelf, fetchSettings, knownCameras,
-  updateSettings, updateShelf,
+  updateAccount, updateSettings, updateShelf,
 } from "@/lib/api";
 import { useShelfEye } from "@/components/DataProvider";
-import { FormError } from "@/components/AuthFields";
+import { FormError, PasswordInput } from "@/components/AuthFields";
 import { BoxIcon, LogOutIcon, PlusIcon, TrashIcon } from "@/components/Icons";
 import { EmptyState } from "@/components/ui";
 
@@ -264,21 +264,97 @@ function PhotoStorageCard() {
 }
 
 function AccountCard() {
-  const { user, signOut } = useShelfEye();
+  const { user, signOut, setUser } = useShelfEye();
+  const [editing, setEditing] = useState(false);
+  const [name, setName] = useState(user.name);
+  const [email, setEmail] = useState(user.email);
+  const [password, setPassword] = useState("");
+  const [error, setError] = useState("");
+  const [notice, setNotice] = useState("");
+  const [busy, setBusy] = useState(false);
+
+  const emailChanged = email.trim().toLowerCase() !== user.email;
+  const nameChanged = name.trim() !== user.name;
+
+  function startEditing() {
+    setName(user.name);
+    setEmail(user.email);
+    setPassword("");
+    setError("");
+    setNotice("");
+    setEditing(true);
+  }
+
+  async function save(e: React.FormEvent) {
+    e.preventDefault();
+    if (!name.trim()) return setError("Please enter your name.");
+    if (!nameChanged && !emailChanged) return setEditing(false);
+    setBusy(true);
+    setError("");
+    try {
+      const updated = await updateAccount({
+        ...(nameChanged && { name: name.trim() }),
+        ...(emailChanged && { email: email.trim(), current_password: password }),
+      });
+      setUser(updated);
+      setEditing(false);
+      setNotice(emailChanged ? "Saved. Use your new email the next time you log in." : "Saved.");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Something went wrong. Please try again.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
   return (
     <section className="card">
       <div className="card-head">
         <div>
           <h2>Account</h2>
-          <p>You&apos;re signed in as</p>
+          <p>{editing ? "Change your name or the email you log in with" : "You’re signed in as"}</p>
         </div>
         <button className="btn" onClick={signOut}><LogOutIcon size={16} /> Log out</button>
       </div>
       <div className="card-body">
-        <dl className="account">
-          <div><dt>Name</dt><dd>{user.name}</dd></div>
-          <div><dt>Email</dt><dd>{user.email}</dd></div>
-        </dl>
+        {editing ? (
+          <form className="account-form" onSubmit={save}>
+            <FormError message={error} />
+            <div className="field">
+              <label htmlFor="account-name">Name</label>
+              <input id="account-name" className="input" value={name} maxLength={80} autoComplete="name" required
+                     disabled={busy} onChange={(e) => setName(e.target.value)} />
+            </div>
+            <div className="field">
+              <label htmlFor="account-email">Email</label>
+              <input id="account-email" className="input" type="email" value={email} autoComplete="email" required
+                     disabled={busy} onChange={(e) => setEmail(e.target.value)} />
+            </div>
+            {emailChanged && (
+              <div className="field">
+                <label htmlFor="account-password">Current password</label>
+                <PasswordInput id="account-password" value={password} onChange={setPassword} autoComplete="current-password" />
+                <span className="field-hint">Needed to change the email you log in with.</span>
+              </div>
+            )}
+            <div className="account-actions">
+              <button className="btn btn-primary" type="submit" disabled={busy || (!nameChanged && !emailChanged)}>
+                {busy ? "Saving…" : "Save changes"}
+              </button>
+              <button className="btn btn-ghost" type="button" disabled={busy} onClick={() => setEditing(false)}>Cancel</button>
+            </div>
+          </form>
+        ) : (
+          <>
+            <dl className="account">
+              <div><dt>Name</dt><dd>{user.name}</dd></div>
+              <div><dt>Email</dt><dd>{user.email}</dd></div>
+            </dl>
+            <div className="account-actions">
+              <button className="btn" onClick={startEditing}>Edit name or email</button>
+              {notice && <span className="small muted">{notice}</span>}
+            </div>
+          </>
+        )}
       </div>
     </section>
   );

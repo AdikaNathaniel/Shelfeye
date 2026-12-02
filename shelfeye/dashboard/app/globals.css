@@ -551,3 +551,8 @@ td.num { font-weight: 700; font-size: 15px; font-variant-numeric: tabular-nums; 
   .pagination-pages { display: none; }
   .pagination-short { display: inline; }
 }
+
+/* ---------- Account (Settings) ---------- */
+.account-form { max-width: 420px; }
+.account-actions { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-top: 16px; }
+.account-form .account-actions { margin-top: 4px; }

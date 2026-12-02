@@ -1,4 +1,4 @@
-"""User accounts for the dashboard: register, log in, log out.
+"""User accounts for the dashboard: register, log in, log out, change name and email.
 
 Accounts and sessions live in MongoDB (see db.py). Passwords are hashed with
 scrypt. A login creates a random session token that is kept in an httpOnly
@@ -44,6 +44,12 @@ class RegisterBody(BaseModel):
 class LoginBody(BaseModel):
     email: str
     password: str
+
+
+class AccountBody(BaseModel):
+    name: str | None = None
+    email: str | None = None
+    current_password: str | None = None  # needed to change the email
 
 
 def hash_password(password):
@@ -151,3 +157,40 @@ def logout(response: Response, shelfeye_session: str | None = Cookie(None)):
 @router.get("/me")
 def me(user: dict = Depends(current_user)):
     return user
+
+
+@router.patch("/me")
+def update_me(body: AccountBody, user: dict = Depends(current_user)):
+    """Change the signed-in user's name and/or email. Changing the email (which is
+    what logs in and receives password resets) needs the current password."""
+    db = database()
+    account = db.users.find_one({"_id": ObjectId(user["id"])})
+    changes = {}
+    if body.name is not None:
+        name = body.name.strip()
+        if not name:
+            raise HTTPException(status_code=400, detail="Please enter your name")
+        if len(name) > 80:
+            raise HTTPException(status_code=400, detail="Please use a shorter name (up to 80 characters)")
+        if name != account["name"]:
+            changes["name"] = name
+    if body.email is not None:
+        email = body.email.strip().lower()
+        if not EMAIL_PATTERN.match(email):
+            raise HTTPException(status_code=400, detail="Please enter a valid email address")
+        if email != account["email"]:
+            # 403, not 401: the session is fine, the password isn't.
+            if not body.current_password:
+                raise HTTPException(status_code=403, detail="Please enter your current password to change your email")
+            if not verify_password(body.current_password, account["password_hash"]):
+                raise HTTPException(status_code=403, detail="Your current password is incorrect")
+            changes["email"] = email
+    if changes:
+        try:
+            db.users.update_one({"_id": account["_id"]}, {"$set": changes})
+        except DuplicateKeyError:
+            raise HTTPException(status_code=409, detail="An account with this email already exists")
+        if "email" in changes:  # reset links already sent to the old address stop working
+            db.password_resets.delete_many({"user_id": str(account["_id"])})
+        account.update(changes)
+    return public_user(account)

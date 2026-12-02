@@ -14,6 +14,8 @@ type Shared = {
   connection: Connection;
   updatedAt: Date | null;
   signOut: () => Promise<void>;
+  /** After the account's name or email was changed. */
+  setUser: (user: User) => void;
   /** Fetch fresh data now, e.g. right after changing a setting. */
   refresh: () => Promise<void>;
 };
@@ -96,6 +98,6 @@ export default function DataProvider({ children }: { children: React.ReactNode }
   }
 
   return (
-    <DataContext.Provider value={{ user, data, connection, updatedAt, signOut, refresh: () => refreshRef.current() }}>{children}</DataContext.Provider>
+    <DataContext.Provider value={{ user, data, connection, updatedAt, signOut, setUser, refresh: () => refreshRef.current() }}>{children}</DataContext.Provider>
   );
 }
