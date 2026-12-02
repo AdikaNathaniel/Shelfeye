@@ -50,7 +50,7 @@ function Brand() {
 
 export default function AppShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
-  const { user, data, connection, updatedAt, signOut } = useShelfEye();
+  const { user, data, connection, signOut } = useShelfEye();
   const lowCount = data ? data.inventory.filter((r) => r.count <= LOW_STOCK).length : 0;
   const page = PAGE_INFO[pathname] ?? PAGE_INFO["/"];
   const [collapsed, setCollapsed] = useState(false);
@@ -125,12 +125,12 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
             <h1>{page.title}</h1>
             <p>{page.subtitle}</p>
           </div>
-          <div className="status">
-            <span className={`dot ${connection === "live" ? "pulse" : connection === "offline" ? "off" : "wait"}`} />
-            {connection === "live" && updatedAt && <><strong>Live</strong> · updated {updatedAt.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit", second: "2-digit" })}</>}
-            {connection === "connecting" && "Connecting…"}
-            {connection === "offline" && <strong>Server unreachable, retrying…</strong>}
-          </div>
+          {connection === "offline" && (
+            <div className="status">
+              <span className="dot off" />
+              <strong>Server unreachable, retrying…</strong>
+            </div>
+          )}
         </header>
 
         <main className="content">{children}</main>
