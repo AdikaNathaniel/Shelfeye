@@ -28,6 +28,11 @@ static const uint32_t RETRY_SECONDS = 30;       // after a skipped count, try ag
 // more than this; smaller differences are sensor noise (the GC2145 is noisy).
 static const float SETTLE_THRESHOLD = 0.05f;
 static bool retrySoon = false;
+// Something that never stops moving (a curtain in a breeze, a fan, a loose camera)
+// would otherwise block counting forever: after this many "still moving" tries
+// in a row (about 2 minutes), count anyway. A hand reaching in is gone long before.
+static const int MAX_SETTLE_TRIES = 3;
+static int settleTries = 0;
 static const uint32_t WATCHDOG_SECONDS = 180;   // restart if the loop hangs longer than this
 static const char* IMAGES_DIR = "/shelfeye/images";
 
@@ -219,11 +224,18 @@ static void countIfNeeded() {
   size_t len = 0;
   if (!takePhoto(settled, &jpeg, &len)) return;
   float moving = imaging::changedFraction(settled, current);
-  if (moving > max(cfg.changeThreshold, SETTLE_THRESHOLD)) {
-    log("Counting: %s, but the shelf is still moving (%.1f%% changed in %u s), will try again in %u s",
-        reason.c_str(), moving * 100, SETTLE_SECONDS, RETRY_SECONDS);
+  const bool stillMoving = moving > max(cfg.changeThreshold, SETTLE_THRESHOLD);
+  if (stillMoving && settleTries < MAX_SETTLE_TRIES) {
+    settleTries++;
+    log("Counting: %s, but the shelf is still moving (%.1f%% changed in %u s), will try again in %u s (%d/%d)",
+        reason.c_str(), moving * 100, SETTLE_SECONDS, RETRY_SECONDS, settleTries, MAX_SETTLE_TRIES);
     retrySoon = true;
   } else {
+    if (stillMoving) {
+      log("Something in view keeps moving (%.1f%% changed in %u s, %d tries in a row; a curtain, fan or loose "
+          "camera?), counting anyway", moving * 100, SETTLE_SECONDS, settleTries + 1);
+    }
+    settleTries = 0;
     log("Counting: %s", reason.c_str());
     const String grid = haveBaseline ? imaging::changeGrid(lastAnalyzed, settled) : String();
     if (!haveBaseline) log("No earlier photo to compare with, so this count can't place red marks");

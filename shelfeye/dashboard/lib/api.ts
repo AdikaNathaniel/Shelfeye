@@ -188,6 +188,14 @@ export function clockTime(iso: string) {
   return new Date(iso).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
 }
 
+const SHORT_MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "June", "July", "Aug", "Sept", "Oct", "Nov", "Dec"];
+
+/** "9:15 AM, Sept 4": the time, then the day of the month. */
+export function timeAndDate(iso: string) {
+  const d = new Date(iso);
+  return `${clockTime(iso)}, ${SHORT_MONTHS[d.getMonth()]} ${d.getDate()}`;
+}
+
 export function dayLabel(iso: string) {
   const day = new Date(iso);
   const today = new Date();

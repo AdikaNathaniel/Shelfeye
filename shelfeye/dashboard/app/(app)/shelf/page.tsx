@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { BoxCorners, Removal, ShelfViewData, UnauthorizedError, clockTime, fetchShelfViews, markRemovalsSeen, timeAgo } from "@/lib/api";
+import { BoxCorners, Removal, ShelfViewData, UnauthorizedError, clockTime, fetchShelfViews, markRemovalsSeen, timeAgo, timeAndDate } from "@/lib/api";
 import { useShelfEye, useShelfName } from "@/components/DataProvider";
 import { ArrowDownIcon, CheckIcon, ShelfIcon } from "@/components/Icons";
 import { EmptyState } from "@/components/ui";
@@ -86,8 +86,10 @@ function ShelfCard({ view, onSeen }: { view: ShelfViewData; onSeen: () => Promis
             {/* eslint-disable-next-line @next/next/no-img-element */}
             <img src={view.photo.url} alt={`Shelf photo from ${shelfName(view.node_id)}`} />
             {view.marks.map((m) => (
-              <div key={m.id} className="shelf-taken" style={boxStyle(m.box)} title={`${m.label} taken at ${clockTime(m.captured_at)}`}>
-                <span>Taken · {m.label}</span>
+              // Labels stay inside the photo: inside the box at the top edge, right-aligned near the right edge.
+              <div key={m.id} style={boxStyle(m.box)}
+                   className={`shelf-taken${m.box[1] < 80 ? " label-inside" : ""}${m.box[0] > 600 ? " label-right" : ""}`}>
+                <span>{m.label} taken at {timeAndDate(m.captured_at)}</span>
               </div>
             ))}
           </div>
