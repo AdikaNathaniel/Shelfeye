@@ -13,10 +13,15 @@ plain comparison:
   - dim, grainy photos: the thresholds rise with the graininess;
   - shadows and changes of light: areas that kept their edges are skipped.
 
-It's still change detection: it finds what disappeared or moved, not what a
-medicine box is. Marks are returned in the NEW photo's coordinates, because
-that's the photo the dashboard draws them on. Returns nothing when it can't tell,
-and the caller falls back to the camera's grid.
+When the box model is on the server (box_detect.py), the boxes themselves are
+found in the earlier photo and each is checked for still being at its spot, so a
+mark is the outline of the box that was taken. Without it, or when no box is
+clearly gone, it falls back to change detection: what disappeared or moved,
+not what a medicine box is.
+
+Marks are returned in the NEW photo's coordinates, because that's the photo the
+dashboard draws them on. Returns nothing when it can't tell (including when the
+two photos don't show the same view), and the caller falls back to the camera's grid.
 """
 import logging
 
@@ -26,6 +31,9 @@ WORK_WIDTH = 640          # photos are compared at this width (faster, and evens
 MAX_SHIFT = 0.08          # without matching details to go on, a shift beyond 8% of the width is too much
 MIN_MATCHES = 25          # matching details needed to line up a moved, turned or zoomed camera
 MIN_EDGE_FIT = 0.3        # edges must overlap at least this well (correlation) once lined up, or no marks
+MIN_AGREE = 0.45          # ...and this share of the picture's areas (8x6 tiles) must match by themselves.
+                          # In tests: the same scene with the camera moved 0.97-1.00, a real move forward
+                          # and to the side with two boxes gone 0.60. Below this the view changed: no marks.
 MAX_CHANGED_SHARE = 0.5   # more of the picture changed than this: don't guess
 MIN_AREA_SHARE = 0.002    # changed areas smaller than 0.2% of the picture are noise
 MAX_AREA_SHARE = 0.25     # an area bigger than a quarter of the picture isn't one taken box: no mark
@@ -77,6 +85,13 @@ def comparison_image(before_jpeg, after_jpeg, expected=None):
     changes = before.copy() // 3
     if r["mask"] is not None:
         changes[r["mask"] > 0] = (60, 60, 255)
+    for b in r["boxes"]:  # the boxes the model found: red = taken, green = not, grey = not in the new photo
+        x0, y0, x1, y1 = (int(v) for v in b["box"])
+        m = b["match"]
+        colour = (150, 150, 150) if m is None else (60, 60, 255) if b.get("taken") else (80, 200, 80)
+        cv2.rectangle(changes, (x0, y0), (x1, y1), colour, 2)
+        cv2.putText(changes, "?" if m is None else f"{m:.2f}", (x0 + 4, y0 + 18), cv2.FONT_HERSHEY_SIMPLEX,
+                    0.55, colour, 2, cv2.LINE_AA)
     marked = cv2.resize(r["after"], (w, h)) if r["after"] is not None else np.zeros_like(before)
     for x0, y0, x1, y1 in r["areas"] or []:
         cv2.rectangle(marked, (x0 * w // 1000, y0 * h // 1000), (x1 * w // 1000, y1 * h // 1000), (40, 40, 255), 3)
@@ -86,10 +101,11 @@ def comparison_image(before_jpeg, after_jpeg, expected=None):
         cv2.rectangle(img, (0, 0), (w, 30), (0, 0, 0), -1)
         cv2.putText(img, text, (8, 21), cv2.FONT_HERSHEY_SIMPLEX, 0.55, (255, 255, 255), 1, cv2.LINE_AA)
         return img
-    summary = r["note"] or f"{len(r['areas'] or [])} area(s) found"
+    summary = r["note"] or f"{len(r['areas'] or [])} found" + (" (by box)" if r["method"] == "boxes" else "")
     grid = np.vstack([
         np.hstack([label(before, "1. Earlier photo"), label(aligned, f"2. New photo lined up ({r['alignment']})")]),
-        np.hstack([label(changes, "3. What changed (red)"), label(marked, f"4. Marks on the new photo: {summary}")]),
+        np.hstack([label(changes, "3. Changed (red); boxes found: gone/still there"),
+                   label(marked, f"4. Marks on the new photo: {summary}")]),
     ])
     ok, jpeg = cv2.imencode(".jpg", grid, [cv2.IMWRITE_JPEG_QUALITY, 85])
     return jpeg.tobytes() if ok else None
@@ -191,7 +207,7 @@ def _detect(before_jpeg, after_jpeg, expected=None):
     """The comparison itself. Returns areas (as for taken_areas), the working images,
     the change mask, how the photos were lined up, and a short note when it gave up."""
     result = {"areas": None, "before": None, "after": None, "aligned": None, "mask": None,
-              "alignment": "", "note": ""}
+              "alignment": "", "note": "", "method": "", "boxes": []}
     try:
         import cv2
         import numpy as np
@@ -211,6 +227,10 @@ def _detect(before_jpeg, after_jpeg, expected=None):
         return result
     aligned, covered, H, how = lined_up
     result["alignment"] = how
+    agree = _agreement(cv2, np, before, aligned, covered)
+    if agree < MIN_AGREE:
+        result.update(areas=[], note=f"the camera's view changed too much to compare ({agree:.0%} matched)")
+        return result
 
     # Undo the camera's automatic white balance and exposure, which differ from shot
     # to shot: scale each colour channel so its median matches the earlier photo.
@@ -254,6 +274,16 @@ def _detect(before_jpeg, after_jpeg, expected=None):
     keep[0] = False
     mask = keep[labels].astype(np.uint8) * 255
     result["mask"] = mask
+
+    # With the box model: the boxes in the earlier photo that are gone from their spot.
+    if expected:
+        import box_detect
+        gone, checked = box_detect.taken_boxes(before, aligned, covered, expected, mask)
+        result["boxes"] = checked
+        if gone:
+            result["method"] = "boxes"
+            result["areas"] = _to_after(cv2, np, gone, H, after)
+            return result
     if cv2.countNonZero(mask) > MAX_CHANGED_SHARE * cv2.countNonZero(covered):
         result.update(areas=[], note="most of the picture changed (lighting?), so no marks")
         return result
@@ -287,7 +317,14 @@ def _detect(before_jpeg, after_jpeg, expected=None):
     rects = [r for r in rects if (r[2] - r[0]) * (r[3] - r[1]) <= biggest]
     rects.sort(key=lambda r: -(r[2] - r[0]) * (r[3] - r[1]))
 
-    # Into the new photo's coordinates (the one the dashboard draws marks on).
+    result["method"] = "changes"
+    result["areas"] = _to_after(cv2, np, rects, H, after)
+    return result
+
+
+def _to_after(cv2, np, rects, H, after):
+    """Rectangles in the earlier photo's pixels, as 0-1000 boxes on the NEW photo
+    (the one the dashboard draws marks on)."""
     to_after = np.linalg.inv(H)
     ah, aw = after.shape[:2]
     areas = []
@@ -297,8 +334,29 @@ def _detect(before_jpeg, after_jpeg, expected=None):
         ax1, ay1 = min(float(aw), pts[:, 0].max()), min(float(ah), pts[:, 1].max())
         if ax1 - ax0 >= 2 and ay1 - ay0 >= 2:
             areas.append([int(ax0 * 1000 / aw), int(ay0 * 1000 / ah), -int(-ax1 * 1000 // aw), -int(-ay1 * 1000 // ah)])
-    result["areas"] = areas
-    return result
+    return areas
+
+
+def _agreement(cv2, np, before, aligned, covered):
+    """Share (0-1) of the picture's detailed areas that look the same in both photos
+    once lined up. Lining up only needs part of the picture to fit; this checks the
+    rest does too, so a different view (or a badly lined-up one) isn't compared."""
+    def edges(img):
+        g = cv2.GaussianBlur(cv2.cvtColor(img, cv2.COLOR_BGR2GRAY), (3, 3), 0).astype(np.float32)
+        return cv2.GaussianBlur(cv2.magnitude(cv2.Sobel(g, cv2.CV_32F, 1, 0), cv2.Sobel(g, cv2.CV_32F, 0, 1)), (7, 7), 0)
+    e1, e2 = edges(before), edges(aligned)
+    h, w = e1.shape
+    scores = []
+    for ty in range(6):
+        for tx in range(8):
+            ys, xs = slice(ty * h // 6, (ty + 1) * h // 6), slice(tx * w // 8, (tx + 1) * w // 8)
+            a, b = e1[ys, xs], e2[ys, xs]
+            if (covered[ys, xs] > 0).mean() < 0.9 or a.std() < 4 or b.std() < 1e-3:
+                continue  # not in the new photo, or plain (a wall tells nothing)
+            scores.append(float(np.corrcoef(a.ravel(), b.ravel())[0, 1]))
+    if len(scores) < 6:
+        return 1.0  # too few detailed areas to judge: let the other checks decide
+    return sum(s > 0.3 for s in scores) / len(scores)
 
 
 def _match_colours(np, before, after, region):

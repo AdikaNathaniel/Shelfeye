@@ -100,7 +100,7 @@ function ShelfCard({ view, onSeen }: { view: ShelfViewData; onSeen: () => Promis
         {view.photo && taken > 0 && (
           <div className="shelf-legend">
             <span><i className="swatch taken" /> Where boxes were taken since you last clicked Seen</span>
-            {view.marks.length === 0 && <span>The spot couldn&apos;t be pinned down (the lighting changed or the camera moved)</span>}
+            {view.marks.length === 0 && <span>The spot couldn&apos;t be pinned down (the camera moved or its view changed, or the lighting changed)</span>}
             <a className="link" href={`${view.photo.url}/compare`} target="_blank" rel="noopener noreferrer">
               See what the camera compared ↗
             </a>
@@ -165,8 +165,9 @@ export default function ShelfViewPage() {
       {failed && <p className="shelf-note error">Can&apos;t reach the server right now, showing the last photos. Retrying…</p>}
       {views.map((v) => <ShelfCard key={v.node_id} view={v} onSeen={load} />)}
       <p className="muted small">
-        Red marks show the parts of the picture that changed when a count dropped, as the camera saw them.
-        If something else moved at the same moment, the mark can cover it too.
+        Red marks outline the boxes that are gone from the earlier photo when a count dropped. If no box can be
+        picked out, they show the part of the picture that changed instead, which can also cover something else
+        that moved. No marks appear when the camera&apos;s view changed too much to compare.
       </p>
     </div>
   );

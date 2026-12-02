@@ -4,5 +4,6 @@ websockets  # lets uvicorn accept the cameras' live-view WebSockets
 requests
 pymongo
 openai  # the Chat assistant (server-side only; uses OPENAI_API_KEY)
-opencv-python-headless  # where boxes were taken from, for the Shelf view's red marks (change_detect.py)
+opencv-python-headless<5  # the Shelf view's red marks (change_detect.py); 4.x is what they were tested with
 numpy
+onnxruntime  # runs the box model (models/boxes.onnx, box_detect.py) for marks around each taken box
