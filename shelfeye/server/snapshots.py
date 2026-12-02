@@ -28,7 +28,7 @@ from pymongo import DESCENDING
 from starlette.concurrency import run_in_threadpool
 
 from auth import check_device_token, current_user
-from change_detect import taken_areas
+from change_detect import comparison_image, taken_areas
 from db import database
 
 router = APIRouter()
@@ -37,6 +37,7 @@ MAX_PHOTO_BYTES = 4 * 1024 * 1024
 KEEP_PHOTOS_PER_CAMERA = 5   # plus any photo an unseen mark is drawn on
 MIN_AREA_CELLS = 3           # smaller changed patches are noise (or a shadow)
 MAX_CHANGED_SHARE = 0.5      # more of the picture changed than this: lighting or a bumped camera, so no marks
+MAX_AREA_SHARE = 0.25        # an area bigger than a quarter of the picture isn't one taken box: no mark
 
 
 def now_iso():
@@ -81,6 +82,8 @@ def changed_areas(grid, grid_w, grid_h):
         xs, ys = [i % grid_w for i in cells], [i // grid_w for i in cells]
         box = [min(xs) * 1000 // grid_w, min(ys) * 1000 // grid_h,
                (max(xs) + 1) * 1000 // grid_w, (max(ys) + 1) * 1000 // grid_h]
+        if (box[2] - box[0]) * (box[3] - box[1]) > MAX_AREA_SHARE * 1000 * 1000:
+            continue  # scattered noise linked up across the picture: not one taken box
         areas.append((len(cells), box))
     areas.sort(key=lambda a: -a[0])
     return [box for _, box in areas]
@@ -131,7 +134,7 @@ def place_marks(db, reading_id):
     previous = db.photos.find_one({"node_id": node_id, "captured_at": {"$lt": captured_at}, "_id": {"$ne": reading_id}},
                                   {"jpeg": 1}, sort=[("captured_at", DESCENDING)])
     if photo and previous:
-        areas = taken_areas(bytes(previous["jpeg"]), bytes(photo["jpeg"]))
+        areas = taken_areas(bytes(previous["jpeg"]), bytes(photo["jpeg"]), expected=reading["drop_taken"])
         if areas is not None:
             method = "opencv"
     if areas is None:
@@ -187,6 +190,25 @@ def get_photo(reading_id: str):
     # A reading's photo never changes, so the browser may keep it.
     return Response(content=bytes(photo["jpeg"]), media_type="image/jpeg",
                     headers={"Cache-Control": "private, max-age=86400"})
+
+
+@router.get("/api/photos/{reading_id}/compare", dependencies=[Depends(current_user)])
+def get_comparison(reading_id: str):
+    """How this photo was compared with the previous one: for checking a red mark by eye."""
+    db = database()
+    photo = db.photos.find_one({"_id": reading_id})
+    if not photo:
+        raise HTTPException(status_code=404, detail="Photo not found")
+    previous = db.photos.find_one(
+        {"node_id": photo["node_id"], "captured_at": {"$lt": photo["captured_at"]}, "_id": {"$ne": reading_id}},
+        sort=[("captured_at", DESCENDING)])
+    if not previous:
+        raise HTTPException(status_code=404, detail="The earlier photo isn't kept any more")
+    reading = db.readings.find_one({"_id": reading_id}, {"drop_taken": 1}) or {}
+    image = comparison_image(bytes(previous["jpeg"]), bytes(photo["jpeg"]), expected=reading.get("drop_taken"))
+    if not image:
+        raise HTTPException(status_code=503, detail="OpenCV isn't available on the server")
+    return Response(content=image, media_type="image/jpeg", headers={"Cache-Control": "no-store"})
 
 
 # ---------- the Shelf view page ----------

@@ -101,6 +101,9 @@ function ShelfCard({ view, onSeen }: { view: ShelfViewData; onSeen: () => Promis
           <div className="shelf-legend">
             <span><i className="swatch taken" /> Where boxes were taken since you last clicked Seen</span>
             {view.marks.length === 0 && <span>The spot couldn&apos;t be pinned down (the lighting changed or the camera moved)</span>}
+            <a className="link" href={`${view.photo.url}/compare`} target="_blank" rel="noopener noreferrer">
+              See what the camera compared ↗
+            </a>
           </div>
         )}
 
