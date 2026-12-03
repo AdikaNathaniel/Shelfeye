@@ -13,7 +13,8 @@ from pymongo import ASCENDING, DESCENDING, UpdateOne
 from pymongo.errors import PyMongoError
 
 from assistant import router as assistant_router
-from auth import check_device_token, current_user, router as auth_router
+from auth import current_user, router as auth_router
+from cameras import board_clash, camera_names, check_camera, router as cameras_router
 from db import api_doc, database
 from live import router as live_router
 from password_reset import router as password_reset_router
@@ -59,6 +60,7 @@ class Heartbeat(BaseModel):
 
 app = FastAPI(title="ShelfEye")
 app.include_router(auth_router)
+app.include_router(cameras_router)
 app.include_router(shelves_router)
 app.include_router(settings_router)
 app.include_router(live_router)
@@ -79,8 +81,8 @@ def now_iso():
 
 
 @app.post("/api/nodes/{node_id}/heartbeat")
-def post_heartbeat(node_id: str, heartbeat: Heartbeat, authorization: str = Header("")):
-    check_device_token(authorization)
+def post_heartbeat(node_id: str, heartbeat: Heartbeat, authorization: str = Header(""), x_board_id: str = Header("")):
+    check_camera(node_id, authorization, x_board_id)
     db = database()
     db.nodes.update_one(
         {"_id": node_id},
@@ -93,8 +95,8 @@ def post_heartbeat(node_id: str, heartbeat: Heartbeat, authorization: str = Head
 
 
 @app.post("/api/nodes/{node_id}/readings")
-def post_reading(node_id: str, reading: Reading, authorization: str = Header("")):
-    check_device_token(authorization)
+def post_reading(node_id: str, reading: Reading, authorization: str = Header(""), x_board_id: str = Header("")):
+    check_camera(node_id, authorization, x_board_id)
     db = database()
     if db.readings.find_one({"_id": reading.reading_id}, {"_id": 1}):
         return {"status": "duplicate"}  # device retried a reading we already have
@@ -148,16 +150,26 @@ def get_events(limit: int = 50):
 
 @app.get("/api/nodes", dependencies=[Depends(current_user)])
 def get_nodes():
-    rows = database().nodes.find().sort("_id", ASCENDING)
+    """Every camera: the ones added on the Cameras page (even before their first
+    check-in) and the ones reporting with the shared token that haven't been added."""
+    db = database()
+    added = camera_names(db)
+    rows = {row["_id"]: row for row in db.nodes.find()}
+    for node_id in added:
+        rows.setdefault(node_id, {"_id": node_id})
     return [
         {
-            "node_id": row["_id"],
-            "last_seen": row["last_seen"],
+            "node_id": node_id,
+            "name": added[node_id]["name"] if node_id in added else "",
+            "added": node_id in added,
+            "last_seen": row.get("last_seen") or "",
             "live_view": bool(row.get("live_view")),
             "local_ip": row.get("local_ip") or "",
             "local_view_url": local_view_url(row),
+            "board_id": row.get("board_id") or "",
+            "board_clash": board_clash(row),
         }
-        for row in rows
+        for node_id, row in sorted(rows.items())
     ]
 
 

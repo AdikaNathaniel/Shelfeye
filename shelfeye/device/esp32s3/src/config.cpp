@@ -57,7 +57,9 @@ bool loadConfig(Config& cfg, String& error) {
   cfg.openaiModel = get("OPENAI_MODEL", "gpt-4.1-mini");
   cfg.serverUrl = get("SHELFEYE_SERVER_URL", "");
   while (cfg.serverUrl.endsWith("/")) cfg.serverUrl.remove(cfg.serverUrl.length() - 1);
-  cfg.deviceToken = get("SHELFEYE_DEVICE_TOKEN", "");
+  // A camera added on the dashboard's Cameras page has its own key, which only works
+  // for its own camera ID. Without one, the shared device token is used (older set-ups).
+  cfg.deviceToken = get("SHELFEYE_CAMERA_KEY", get("SHELFEYE_DEVICE_TOKEN", "").c_str());
   cfg.captureIntervalSeconds = get("CAPTURE_INTERVAL_SECONDS", "180").toInt();
   cfg.changeThreshold = get("CHANGE_THRESHOLD", "0.01").toFloat();
   cfg.recheckMinutes = get("RECHECK_MINUTES", "30").toInt();

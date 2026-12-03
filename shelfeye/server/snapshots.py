@@ -27,7 +27,8 @@ from fastapi import APIRouter, Depends, Header, HTTPException, Request, Response
 from pymongo import DESCENDING
 from starlette.concurrency import run_in_threadpool
 
-from auth import check_device_token, current_user
+from auth import current_user
+from cameras import check_camera
 from change_detect import comparison_image, taken_areas
 from db import database
 
@@ -155,7 +156,7 @@ def place_marks(db, reading_id):
 @router.post("/api/nodes/{node_id}/readings/{reading_id}/photo")
 async def upload_photo(node_id: str, reading_id: str, request: Request, captured_at: str = "",
                        authorization: str = Header("")):
-    check_device_token(authorization)
+    check_camera(node_id, authorization)
     body = await request.body()
     if not body.startswith(b"\xff\xd8"):
         raise HTTPException(status_code=400, detail="Send the photo as a JPEG")

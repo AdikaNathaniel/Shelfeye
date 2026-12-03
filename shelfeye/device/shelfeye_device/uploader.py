@@ -5,6 +5,16 @@ import requests
 
 log = logging.getLogger(__name__)
 
+def _board_id():
+    """This Pi's own hardware ID (MAC address), so the dashboard can tell if two
+    boards were set up with the same camera ID."""
+    import uuid
+    mac = uuid.getnode()
+    return ":".join(f"{(mac >> s) & 0xff:02X}" for s in range(40, -8, -8))
+
+
+BOARD_ID = _board_id()
+
 
 def send_heartbeat(server_url, node_id, token, live_view):
     """Tell the server this camera is alive and whether it offers live view.
@@ -17,7 +27,7 @@ def send_heartbeat(server_url, node_id, token, live_view):
         response = requests.post(
             f"{server_url}/api/nodes/{node_id}/heartbeat",
             json={"live_view": live_view},
-            headers={"Authorization": f"Bearer {token}"},
+            headers={"Authorization": f"Bearer {token}", "X-Board-Id": BOARD_ID},
             timeout=10,
         )
         response.raise_for_status()
@@ -31,7 +41,7 @@ def flush_outbox(store, server_url, node_id, token):
     if not server_url:
         return
     url = f"{server_url}/api/nodes/{node_id}/readings"
-    headers = {"Authorization": f"Bearer {token}", "Content-Type": "application/json"}
+    headers = {"Authorization": f"Bearer {token}", "Content-Type": "application/json", "X-Board-Id": BOARD_ID}
     for reading_id, payload in store.pending():
         try:
             response = requests.post(url, data=payload, headers=headers, timeout=15)

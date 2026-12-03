@@ -556,3 +556,29 @@ td.num { font-weight: 700; font-size: 15px; font-variant-numeric: tabular-nums; 
 .account-form { max-width: 420px; }
 .account-actions { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-top: 16px; }
 .account-form .account-actions { margin-top: 4px; }
+
+/* ---------- Cameras: adding, keys, managing ---------- */
+.cameras { display: grid; gap: 14px; }
+.cameras-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+.cameras-head p { margin: 0; }
+.add-camera { max-width: 420px; }
+.key-actions { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.key-panel { border-color: var(--accent); }
+.key-lines {
+  margin: 0 0 12px; padding: 12px 14px; border-radius: var(--radius-sm); background: var(--surface-muted);
+  border: 1px solid var(--border); font-size: 13px; line-height: 1.6; white-space: pre-wrap; overflow-wrap: anywhere; user-select: all;
+}
+.key-steps { margin: 14px 0 0; padding-left: 18px; display: grid; gap: 4px; }
+.key-warning { display: flex; align-items: flex-start; gap: 6px; margin: 12px 0 0; color: var(--accent-ink); }
+.key-warning svg { flex: none; margin-top: 2px; }
+.camera-card code, .key-steps code { font-size: 12px; background: var(--surface-muted); padding: 1px 4px; border-radius: 4px; }
+.camera-board { font-size: 12px; margin-top: 2px; }
+.camera-rename { display: flex; gap: 6px; }
+.camera-rename .input { height: 32px; }
+.camera-warning, .camera-note { display: flex; align-items: flex-start; gap: 8px; margin: 0; padding: 9px 11px; border-radius: var(--radius-sm); font-size: 12.5px; line-height: 1.45; }
+.camera-warning { background: #fdecec; color: #8f1d1d; }
+.camera-warning svg { flex: none; margin-top: 2px; }
+.camera-note { flex-direction: column; background: var(--accent-softer); color: var(--text); }
+.camera-manage { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; border-top: 1px solid var(--border); padding-top: 10px; margin-top: -2px; }
+.camera-manage .small { flex-basis: 100%; margin-bottom: 4px; }
+.btn-ghost.danger { color: var(--out); }

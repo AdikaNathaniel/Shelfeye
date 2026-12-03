@@ -25,10 +25,15 @@ function CameraSelect({ value, cameras, onChange, disabled, label }: {
   disabled?: boolean;
   label: string;
 }) {
+  const nodes = useShelfEye().data?.nodes ?? [];
+  const cameraLabel = (c: string) => {
+    const name = nodes.find((n) => n.node_id === c)?.name;
+    return name ? `${name} (${c})` : `Camera ${c}`;
+  };
   return (
     <select className="select" aria-label={label} value={value ?? ""} disabled={disabled} onChange={(e) => onChange(e.target.value || null)}>
       <option value="">No camera yet</option>
-      {cameras.map((c) => <option key={c} value={c}>Camera {c}</option>)}
+      {cameras.map((c) => <option key={c} value={c}>{cameraLabel(c)}</option>)}
     </select>
   );
 }

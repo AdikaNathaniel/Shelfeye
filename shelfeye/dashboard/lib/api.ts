@@ -21,13 +21,20 @@ export type StockEvent = {
 
 export type ShelfNode = {
   node_id: string;
-  last_seen: string;
+  name: string; // set when the camera was added on the Cameras page
+  added: boolean; // added on the Cameras page (has its own key); false = reporting with the shared token
+  last_seen: string; // "" until its first check-in
   live_view: boolean; // the camera relays a live view through the server
   // The camera's own video page (ESP32), reachable only from its Wi-Fi network.
   // Missing or "" for cameras without one.
   local_ip?: string;
   local_view_url?: string;
+  board_id: string; // the board's MAC address, as last reported
+  board_clash: string[]; // two boards reported under this camera ID recently
 };
+
+/** A camera's ID and its own key; the key is only shown when it's made. */
+export type CameraKey = { node_id: string; name?: string; key: string };
 
 /** A shelf set up on the Settings page, optionally watched by one camera. */
 export type Shelf = {
@@ -110,8 +117,9 @@ export const fetchSettings = () => getJson<Settings>("/api/settings");
 export const updateSettings = (changes: Partial<Settings>) => sendJson<Settings>("PATCH", "/api/settings", changes);
 
 /** The shelf name for a camera, or the camera ID when no shelf is assigned to it. */
-export function shelfName(nodeId: string, shelves: Shelf[]) {
-  return shelves.find((s) => s.node_id === nodeId)?.name ?? nodeId;
+/** What to call a camera: its shelf's name, else the name it was added under, else its ID. */
+export function shelfName(nodeId: string, shelves: Shelf[], nodes: ShelfNode[] = []) {
+  return shelves.find((s) => s.node_id === nodeId)?.name || nodes.find((n) => n.node_id === nodeId)?.name || nodeId;
 }
 
 /** Every camera ID the dashboard knows about: checked-in cameras plus any that sent stock. */
@@ -215,8 +223,15 @@ export function isToday(iso: string) {
 }
 
 export function isReporting(node: ShelfNode) {
-  return minutesAgo(node.last_seen) <= STALE_MINUTES;
+  return !!node.last_seen && minutesAgo(node.last_seen) <= STALE_MINUTES;
 }
+
+const cameraPath = (nodeId: string) => `/api/cameras/${encodeURIComponent(nodeId)}`;
+/** Adds a camera; `nodeId` only when adding a board that already reports under that ID. */
+export const addCamera = (name: string, nodeId = "") => postJson<CameraKey>("/api/cameras", { name, node_id: nodeId });
+export const renameCamera = (nodeId: string, name: string) => sendJson<{ name: string }>("PATCH", cameraPath(nodeId), { name });
+export const newCameraKey = (nodeId: string) => postJson<CameraKey>(`${cameraPath(nodeId)}/key`);
+export const removeCamera = (nodeId: string) => sendJson("DELETE", cameraPath(nodeId));
 
 export type StockLevel = "ok" | "low" | "out";
 

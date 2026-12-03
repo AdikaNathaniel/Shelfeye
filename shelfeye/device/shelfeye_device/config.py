@@ -64,7 +64,8 @@ def load_config(env_path=DEFAULT_ENV_PATH):
         openai_api_key=api_key,
         openai_model=get("OPENAI_MODEL", "gpt-4.1-mini"),
         server_url=get("SHELFEYE_SERVER_URL", "").rstrip("/"),
-        device_token=get("SHELFEYE_DEVICE_TOKEN", ""),
+        # The camera's own key from the dashboard's Cameras page, else the shared token.
+        device_token=get("SHELFEYE_CAMERA_KEY") or get("SHELFEYE_DEVICE_TOKEN", ""),
         data_dir=data_dir,
         catalog=catalog,
         capture_interval=int(get("CAPTURE_INTERVAL_SECONDS", "180")),

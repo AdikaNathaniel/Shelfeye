@@ -8,7 +8,8 @@ Collections:
   users      {_id, name, email, password_hash, created_at}       dashboard accounts
   sessions   {_id: token hash, user_id, expires_at}              logins (removed by MongoDB once expired)
   password_resets {_id: token hash, user_id, created_at, expires_at}  forgot-password links (same)
-  nodes      {_id: node_id, last_seen, live_view}                cameras
+  cameras    {_id: node_id, name, key_hash, created_at, key_created_at}   cameras added on the dashboard (cameras.py)
+  nodes      {_id: node_id, last_seen, live_view, board_id, board_seen, board_clash}   what each camera last reported
   readings   {_id: reading_id, node_id, captured_at, image, received_at, changed_grid, grid_w, grid_h}
   photos     {_id: reading_id, node_id, captured_at, received_at, jpeg, size}   see snapshots.py
   removals   {_id, node_id, reading_id, name, taken, previous, current, captured_at, seen, ...}

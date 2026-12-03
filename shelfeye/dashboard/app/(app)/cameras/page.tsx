@@ -1,78 +1,300 @@
 "use client";
 
 import { useState } from "react";
-import { LOW_STOCK, isReporting, timeAgo } from "@/lib/api";
+import {
+  CameraKey, LOW_STOCK, ShelfNode, addCamera, isReporting, newCameraKey, removeCamera, renameCamera, timeAgo,
+} from "@/lib/api";
 import { useShelfEye, useShelfName } from "@/components/DataProvider";
-import { CameraIcon, VideoIcon } from "@/components/Icons";
+import { FormError } from "@/components/AuthFields";
+import { AlertIcon, CameraIcon, CheckIcon, PlusIcon, VideoIcon } from "@/components/Icons";
 import LiveView from "@/components/LiveView";
 import { EmptyState } from "@/components/ui";
+
+const errorText = (err: unknown) => (err instanceof Error ? err.message : "Something went wrong. Please try again.");
+
+/** The camera's ID and key, shown once, with the lines to put in the board's settings file. */
+function KeyPanel({ camera, onDone }: { camera: CameraKey; onDone: () => void }) {
+  const lines = `SHELFEYE_NODE_ID=${camera.node_id}\nSHELFEYE_CAMERA_KEY=${camera.key}`;
+  const [copied, setCopied] = useState(false);
+
+  async function copy() {
+    try {
+      await navigator.clipboard.writeText(lines);
+      setCopied(true);
+    } catch {
+      setCopied(false); // the lines are selectable, so they can still be copied by hand
+    }
+  }
+
+  return (
+    <section className="card key-panel" role="dialog" aria-label={`Settings for camera ${camera.node_id}`}>
+      <div className="card-head">
+        <div>
+          <h2>Set up {camera.name || camera.node_id}</h2>
+          <p>Put these two lines in this board&apos;s settings file, then upload the settings to the board.</p>
+        </div>
+      </div>
+      <div className="card-body">
+        <pre className="key-lines">{lines}</pre>
+        <div className="key-actions">
+          <button className="btn btn-primary" onClick={copy}>
+            {copied ? <><CheckIcon size={16} /> Copied</> : "Copy both lines"}
+          </button>
+          <button className="btn" onClick={onDone}>Done</button>
+        </div>
+        <ol className="key-steps small muted">
+          <li>On the ESP32: replace the <code>SHELFEYE_NODE_ID</code> line in <code>device/esp32s3/data/.env</code> and
+            add the key line, then run <code>python -m platformio run -t uploadfs</code> with the board plugged in.</li>
+          <li>On a Raspberry Pi: put them in <code>/etc/shelfeye/shelfeye.env</code> and restart ShelfEye.</li>
+          <li>The camera shows as reporting here after its next check-in (within 5 minutes).</li>
+        </ol>
+        <p className="key-warning small">
+          <AlertIcon size={15} /> This key is shown only now. If it&apos;s lost, make a new one from the camera&apos;s card.
+          Keep it private: anyone with it can send data as this camera.
+        </p>
+      </div>
+    </section>
+  );
+}
+
+function AddCameraForm({ nodeId, onAdded, onCancel }: {
+  nodeId: string; // "" = a new camera; otherwise a board already reporting under this ID
+  onAdded: (camera: CameraKey) => void;
+  onCancel: () => void;
+}) {
+  const { refresh } = useShelfEye();
+  const [name, setName] = useState("");
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+
+  async function submit(e: React.FormEvent) {
+    e.preventDefault();
+    if (!name.trim()) return setError("Please give the camera a name, such as the shelf it watches.");
+    setBusy(true);
+    setError("");
+    try {
+      const camera = await addCamera(name.trim(), nodeId);
+      await refresh();
+      onAdded(camera);
+    } catch (err) {
+      setError(errorText(err));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <section className="card">
+      <div className="card-head">
+        <div>
+          <h2>{nodeId ? `Add camera ${nodeId}` : "Add a camera"}</h2>
+          <p>
+            {nodeId
+              ? "This board already reports under this ID. Adding it gives it its own key; until the key is on the board, it stops sending."
+              : "One board per shelf. You'll get the camera ID and its own key to put on the board."}
+          </p>
+        </div>
+      </div>
+      <div className="card-body">
+        <form className="add-camera" onSubmit={submit}>
+          <FormError message={error} />
+          <div className="field">
+            <label htmlFor="camera-name">Name</label>
+            <input id="camera-name" className="input" placeholder="e.g. Front shelf" value={name} maxLength={60}
+                   autoFocus disabled={busy} onChange={(e) => setName(e.target.value)} />
+          </div>
+          <div className="key-actions">
+            <button className="btn btn-primary" type="submit" disabled={busy}>
+              <PlusIcon size={16} /> {busy ? "Adding…" : "Add camera"}
+            </button>
+            <button className="btn btn-ghost" type="button" disabled={busy} onClick={onCancel}>Cancel</button>
+          </div>
+        </form>
+      </div>
+    </section>
+  );
+}
+
+function CameraCard({ node, onLive, onKey, onAdd }: {
+  node: ShelfNode;
+  onLive: () => void;
+  onKey: (camera: CameraKey) => void;
+  onAdd: () => void;
+}) {
+  const { data, refresh } = useShelfEye();
+  const shelfName = useShelfName();
+  const [renaming, setRenaming] = useState(false);
+  const [name, setName] = useState(node.name);
+  const [confirm, setConfirm] = useState<"" | "key" | "remove">("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+
+  const products = (data?.inventory ?? []).filter((r) => r.node_id === node.node_id);
+  const low = products.filter((r) => r.count <= LOW_STOCK).length;
+  const ok = isReporting(node);
+  const shelf = data?.shelves.find((s) => s.node_id === node.node_id)?.name ?? "";
+  const title = node.name || shelfName(node.node_id);
+
+  async function run(action: () => Promise<unknown>) {
+    setBusy(true);
+    setError("");
+    try {
+      await action();
+      await refresh();
+      setConfirm("");
+      setRenaming(false);
+    } catch (err) {
+      setError(errorText(err));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <div className="card camera-card">
+      <div className="camera-top">
+        <div className="camera-icon"><CameraIcon size={20} /></div>
+        <div className="row-main">
+          {renaming ? (
+            <form className="camera-rename" onSubmit={(e) => {
+              e.preventDefault();
+              if (name.trim()) run(() => renameCamera(node.node_id, name.trim()));
+            }}>
+              <input className="input" aria-label="Camera name" value={name} maxLength={60} autoFocus disabled={busy}
+                     onChange={(e) => setName(e.target.value)}
+                     onKeyDown={(e) => e.key === "Escape" && setRenaming(false)} />
+              <button className="btn btn-primary" type="submit" disabled={busy || !name.trim()}>Save</button>
+            </form>
+          ) : (
+            <div className="camera-name">{title}</div>
+          )}
+          <div className="row-sub">
+            Camera ID <code>{node.node_id}</code>
+            {shelf && shelf !== title && <> · Shelf: {shelf}</>}
+          </div>
+          <div className="camera-status">
+            <span className={`dot ${ok ? "" : "stale"}`} />
+            {!node.last_seen ? "Waiting for its first check-in" : <>{ok ? "Reporting" : "Not heard from recently"} · {timeAgo(node.last_seen)}</>}
+          </div>
+          {node.board_id && <div className="row-sub camera-board">Board {node.board_id}</div>}
+        </div>
+      </div>
+
+      {node.board_clash.length > 0 && (
+        <p className="camera-warning">
+          <AlertIcon size={15} />
+          <span>
+            Two boards are using this camera ID ({node.board_clash.join(" and ")}), so their counts mix.
+            Add a camera for the other board and give it its own ID and key.
+          </span>
+        </p>
+      )}
+      {!node.added && (
+        <p className="camera-note">
+          <span>Not added yet: this board uses the shared token, so another board could send data as this camera.</span>
+          <button className="btn btn-soft" onClick={onAdd}>Add this camera</button>
+        </p>
+      )}
+      <FormError message={error} />
+
+      <div className="camera-stats">
+        <div className="camera-stat"><div>Products</div><div>{products.length}</div></div>
+        <div className="camera-stat"><div>Need restocking</div><div style={{ color: low ? "var(--out)" : undefined }}>{low}</div></div>
+      </div>
+      {node.live_view && ok ? (
+        <button className="btn btn-primary" onClick={onLive}><VideoIcon size={16} /> Open live view</button>
+      ) : (
+        <button className="btn" disabled title="The camera is offline, live view is turned off on it, or it runs older ShelfEye software">
+          Live view unavailable
+        </button>
+      )}
+      {node.local_view_url && (
+        <div className="camera-local">
+          {/* A new tab: this page is https and the camera is plain http on the
+              local network, so browsers won't show its video inside this page. */}
+          <a className="btn" href={node.local_view_url} target="_blank" rel="noopener noreferrer">
+            <VideoIcon size={16} /> Fast local view (same Wi-Fi) ↗
+          </a>
+        </div>
+      )}
+
+      {node.added && (
+        <div className="camera-manage">
+          {confirm === "key" ? (
+            <>
+              <span className="small">The board stops sending until it has the new key. Continue?</span>
+              <button className="btn btn-primary" disabled={busy} onClick={() => run(async () => onKey(await newCameraKey(node.node_id)))}>
+                New key
+              </button>
+              <button className="btn btn-ghost" disabled={busy} onClick={() => setConfirm("")}>Cancel</button>
+            </>
+          ) : confirm === "remove" ? (
+            <>
+              <span className="small">Remove this camera and its current counts and photos? Past activity stays.</span>
+              <button className="btn btn-danger" disabled={busy} onClick={() => run(() => removeCamera(node.node_id))}>Remove</button>
+              <button className="btn btn-ghost" disabled={busy} onClick={() => setConfirm("")}>Cancel</button>
+            </>
+          ) : (
+            <>
+              <button className="btn btn-ghost" onClick={() => { setName(node.name); setRenaming(true); }}>Rename</button>
+              <button className="btn btn-ghost" onClick={() => setConfirm("key")}>New key</button>
+              <button className="btn btn-ghost danger" onClick={() => setConfirm("remove")}>Remove</button>
+            </>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
 
 export default function CamerasPage() {
   const { data } = useShelfEye();
   const [liveNode, setLiveNode] = useState<string | null>(null);
-  const shelfName = useShelfName();
+  const [adding, setAdding] = useState<string | null>(null); // null = closed, "" = new camera, else that board's ID
+  const [shownKey, setShownKey] = useState<CameraKey | null>(null);
 
   if (!data) return <div className="card empty">Loading cameras…</div>;
-  if (!data.nodes.length) {
-    return (
-      <div className="card">
-        <EmptyState icon={<CameraIcon />} title="No cameras yet">
-          Set up a ShelfEye camera with the setup guide. It appears here after its first check-in, usually within 5 minutes of starting.
-        </EmptyState>
-      </div>
-    );
+
+  function startAdding(nodeId: string) {
+    setShownKey(null);
+    setAdding(nodeId);
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  }
+
+  function showKey(camera: CameraKey) {
+    setAdding(null);
+    setShownKey(camera);
+    window.scrollTo({ top: 0, behavior: "smooth" });
   }
 
   return (
-    <>
-      <div className="camera-grid">
-        {data.nodes.map((n) => {
-          const products = data.inventory.filter((r) => r.node_id === n.node_id);
-          const low = products.filter((r) => r.count <= LOW_STOCK).length;
-          const ok = isReporting(n);
-          return (
-            <div key={n.node_id} className="card camera-card">
-              <div className="camera-top">
-                <div className="camera-icon"><CameraIcon size={20} /></div>
-                <div className="row-main">
-                  <div className="camera-name">{shelfName(n.node_id)}</div>
-                  {shelfName(n.node_id) !== n.node_id && <div className="row-sub">Camera {n.node_id}</div>}
-                  <div className="camera-status">
-                    <span className={`dot ${ok ? "" : "stale"}`} />
-                    {ok ? "Reporting" : "Not heard from recently"} · {timeAgo(n.last_seen)}
-                  </div>
-                </div>
-              </div>
-              <div className="camera-stats">
-                <div className="camera-stat"><div>Products</div><div>{products.length}</div></div>
-                <div className="camera-stat"><div>Need restocking</div><div style={{ color: low ? "var(--out)" : undefined }}>{low}</div></div>
-              </div>
-              {n.live_view ? (
-                <button className="btn btn-primary" onClick={() => setLiveNode(n.node_id)}>
-                  <VideoIcon size={16} /> Open live view
-                </button>
-              ) : (
-                <button className="btn" disabled title="Live view is turned off on this camera, or it runs older ShelfEye software">
-                  Live view unavailable
-                </button>
-              )}
-              {n.local_view_url && (
-                <div className="camera-local">
-                  {/* A new tab: this page is https and the camera is plain http on the
-                      local network, so browsers won't show its video inside this page. */}
-                  <a className="btn" href={n.local_view_url} target="_blank" rel="noopener noreferrer">
-                    <VideoIcon size={16} /> Fast local view (same Wi-Fi) ↗
-                  </a>
-                </div>
-              )}
-            </div>
-          );
-        })}
+    <div className="cameras">
+      <div className="cameras-head">
+        <p className="muted small">Each board watches one shelf and has its own camera ID and key, so their counts never mix.</p>
+        {adding === null && <button className="btn btn-primary" onClick={() => startAdding("")}><PlusIcon size={16} /> Add camera</button>}
       </div>
-      <p className="muted small" style={{ marginTop: 14 }}>
+
+      {shownKey && <KeyPanel camera={shownKey} onDone={() => setShownKey(null)} />}
+      {adding !== null && <AddCameraForm nodeId={adding} onAdded={showKey} onCancel={() => setAdding(null)} />}
+
+      {!data.nodes.length ? (
+        <div className="card">
+          <EmptyState icon={<CameraIcon />} title="No cameras yet">
+            Click <strong>Add camera</strong> to get a camera ID and key for your first board.
+          </EmptyState>
+        </div>
+      ) : (
+        <div className="camera-grid">
+          {data.nodes.map((n) => (
+            <CameraCard key={`${n.node_id}:${n.name}`} node={n} onLive={() => setLiveNode(n.node_id)} onKey={showKey}
+                        onAdd={() => startAdding(n.node_id)} />
+          ))}
+        </div>
+      )}
+      <p className="muted small">
         Counting on a shelf pauses while its live view is open, and live view closes itself after 10 minutes.
       </p>
       {liveNode && <LiveView key={liveNode} nodeId={liveNode} onClose={() => setLiveNode(null)} />}
-    </>
+    </div>
   );
 }

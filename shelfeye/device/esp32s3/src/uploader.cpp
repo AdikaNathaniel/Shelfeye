@@ -12,11 +12,19 @@ namespace uploader {
 
 static net::Connection conn("server");
 
+// This board's own hardware ID, so the dashboard can tell if two boards were
+// set up with the same camera ID.
+static String boardId() {
+  static String id = WiFi.macAddress();
+  return id;
+}
+
 bool sendHeartbeat(const Config& cfg) {
   if (cfg.serverUrl.isEmpty()) return false;
   HTTPClient http;
   if (!conn.begin(http, cfg.serverUrl + "/api/nodes/" + cfg.nodeId + "/heartbeat", 20000)) return false;
   http.addHeader("Authorization", "Bearer " + cfg.deviceToken);
+  http.addHeader("X-Board-Id", boardId());
   http.addHeader("Content-Type", "application/json");
   JsonDocument hb;
   hb["live_view"] = cfg.liveView;
@@ -34,6 +42,11 @@ bool sendHeartbeat(const Config& cfg) {
   http.end();
   if (status != 200) {
     Serial.printf("Heartbeat failed: %d %s\n", status, status < 0 ? HTTPClient::errorToString(status).c_str() : body.c_str());
+    if (status == 401) {
+      Serial.printf("The server doesn't accept this board as camera \"%s\". If it was added on the Cameras page, put "
+                    "its key in data/.env as SHELFEYE_CAMERA_KEY=... and upload the settings again "
+                    "(python -m platformio run -t uploadfs)\n", cfg.nodeId.c_str());
+    }
     return false;
   }
   Serial.println("Checked in with the server");
@@ -56,6 +69,7 @@ void flushOutbox(const Config& cfg) {
     HTTPClient http;
     if (!conn.begin(http, cfg.serverUrl + "/api/nodes/" + cfg.nodeId + "/readings", 30000)) return;
     http.addHeader("Authorization", "Bearer " + cfg.deviceToken);
+    http.addHeader("X-Board-Id", boardId());
     http.addHeader("Content-Type", "application/json");
     int status = http.POST(payload);
     String body = status > 0 ? http.getString() : "";

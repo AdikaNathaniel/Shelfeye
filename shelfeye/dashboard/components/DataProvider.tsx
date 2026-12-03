@@ -30,8 +30,8 @@ export function useShelfEye() {
 
 /** Turns a camera ID into the name of its shelf from Settings. */
 export function useShelfName() {
-  const shelves = useShelfEye().data?.shelves ?? [];
-  return (nodeId: string) => shelfName(nodeId, shelves);
+  const { data } = useShelfEye();
+  return (nodeId: string) => shelfName(nodeId, data?.shelves ?? [], data?.nodes ?? []);
 }
 
 export default function DataProvider({ children }: { children: React.ReactNode }) {

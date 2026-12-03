@@ -16,7 +16,8 @@ import asyncio
 from fastapi import APIRouter, Depends, Header, HTTPException, Request, WebSocket, WebSocketDisconnect
 from fastapi.responses import StreamingResponse
 
-from auth import check_device_token, current_user
+from auth import current_user
+from cameras import check_camera
 
 WAIT_SECONDS = 25  # how long a camera's /live/wait request is held open
 FIRST_FRAME_SECONDS = 30  # the camera needs a few seconds to notice and switch to video
@@ -49,7 +50,7 @@ def _channel(node_id):
 @router.get("/live/wait")
 async def wait_for_viewer(node_id: str, authorization: str = Header("")):
     """Camera side: returns once someone wants to watch, or after WAIT_SECONDS."""
-    check_device_token(authorization)
+    check_camera(node_id, authorization)
     channel = _channel(node_id)
     try:
         await asyncio.wait_for(channel.watched.wait(), WAIT_SECONDS)
@@ -61,7 +62,7 @@ async def wait_for_viewer(node_id: str, authorization: str = Header("")):
 @router.post("/live/frame")
 async def post_frame(node_id: str, request: Request, authorization: str = Header("")):
     """Camera side: one JPEG frame. The reply says whether to keep sending."""
-    check_device_token(authorization)
+    check_camera(node_id, authorization)
     frame = await request.body()
     if not frame or len(frame) > MAX_FRAME_BYTES:
         raise HTTPException(status_code=400, detail="Send one JPEG frame of at most 2 MB")
@@ -82,7 +83,7 @@ async def _publish(channel, frame):
 async def frames_socket(websocket: WebSocket, node_id: str):
     """Camera side: JPEG frames as binary messages over one connection."""
     try:
-        check_device_token(websocket.headers.get("authorization", ""))
+        check_camera(node_id, websocket.headers.get("authorization", ""))
     except HTTPException:
         await websocket.close(code=1008)  # policy violation: bad device token
         return
