@@ -28,6 +28,10 @@ static const uint32_t RETRY_SECONDS = 30;       // after a skipped count, try ag
 // more than this; smaller differences are sensor noise (the GC2145 is noisy).
 static const float SETTLE_THRESHOLD = 0.05f;
 static bool retrySoon = false;
+// OpenAI refused the last photo (e.g. an expired key or no credit): retrying in 30 s
+// can't help, and each try keeps the camera busy for a minute or two, which blocks
+// live view. Wait for the normal interval instead.
+static bool openaiRefused = false;
 // Something that never stops moving (a curtain in a breeze, a fan, a loose camera)
 // would otherwise block counting forever: after this many "still moving" tries
 // in a row (about 2 minutes), count anyway. A hand reaching in is gone long before.
@@ -37,6 +41,9 @@ static const uint32_t WATCHDOG_SECONDS = 180;   // restart if the loop hangs lon
 static const char* IMAGES_DIR = "/shelfeye/images";
 
 static Config cfg;
+// Whether this board sends with its own camera key (from when it added itself to the
+// dashboard, or from SHELFEYE_CAMERA_KEY), rather than the shared device token.
+static bool hasOwnKey = false;
 
 // Kept in RTC memory, so it survives deep sleep (but not a power cut).
 RTC_DATA_ATTR static time_t lastAnalysisAt = 0;
@@ -126,8 +133,10 @@ static bool analyze(const uint8_t* jpeg, size_t len, const String& changedGrid) 
   live_view::holdOff(true);
   bool analyzed = analyzeImage(cfg, jpeg, len, items, error);
   live_view::holdOff(false);
+  openaiRefused = !analyzed && error.startsWith("OpenAI returned 4");
   if (!analyzed) {
-    log("Analysis failed, will retry on the next photo: %s", error.c_str());
+    log("Analysis failed, will retry %s: %s", openaiRefused ? "at the next regular photo" : "on the next photo",
+        error.c_str());
     if (!image.isEmpty()) storage::filesystem().remove(String("/shelfeye/") + image);  // only counted photos are kept
     return false;
   }
@@ -239,7 +248,7 @@ static void countIfNeeded() {
     log("Counting: %s", reason.c_str());
     const String grid = haveBaseline ? imaging::changeGrid(lastAnalyzed, settled) : String();
     if (!haveBaseline) log("No earlier photo to compare with, so this count can't place red marks");
-    if (!analyze(jpeg, len, grid)) retrySoon = true;
+    if (!analyze(jpeg, len, grid)) retrySoon = !openaiRefused;
     else {
       memcpy(lastAnalyzed, settled, imaging::FP_SIZE);
       haveLastAnalyzed = true;
@@ -284,8 +293,23 @@ void setup() {
   haveBaseline = haveLastAnalyzed || store::loadFingerprint(lastAnalyzed);
 
   if (!camera::begin(cfg.frameSize, cfg.jpegQuality)) fail("camera didn't start");
+  camera::setRotation(store::savedRotation(cfg.rotate));  // as last set on the local view page, else ROTATE
   net::connectWifi(cfg);
   if (!net::syncClock()) log("Clock not set yet (needed for HTTPS); will keep trying");
+
+  // This board's own camera on the dashboard: kept from when it added itself, or added
+  // now. (Before live view starts, which uses the camera ID and key.)
+  hasOwnKey = cfg.keyInSettings;
+  if (!hasOwnKey) {
+    String id, key;
+    if (store::loadCamera(id, key)) {
+      cfg.nodeId = id;
+      cfg.deviceToken = key;
+      hasOwnKey = true;
+    } else if (WiFi.status() == WL_CONNECTED && net::clockIsSet()) {
+      hasOwnKey = uploader::enroll(cfg);
+    }
+  }
 
   watchdogInit();
   live_view::start(cfg);  // remote and/or local live view, as configured
@@ -298,8 +322,20 @@ void loop() {
   bool online = net::ensureWifi(cfg) && (net::clockIsSet() || net::syncClock());
 
   if (online && time(nullptr) - lastHeartbeatAt >= (time_t)HEARTBEAT_SECONDS) {
+    if (!hasOwnKey && uploader::enroll(cfg)) {
+      log("Restarting to use camera %s", cfg.nodeId.c_str());  // so live view starts with the new ID and key
+      Serial.flush();
+      ESP.restart();
+    }
     uploader::sendHeartbeat(cfg);
     lastHeartbeatAt = time(nullptr);
+    if (hasOwnKey && !cfg.keyInSettings && uploader::lastHeartbeatStatus() == 401) {
+      // A new key was made, or the camera was removed, on the dashboard: add it again.
+      log("The server no longer accepts this board's key; adding it to the dashboard again");
+      store::clearCamera();
+      Serial.flush();
+      ESP.restart();
+    }
   }
   esp_task_wdt_reset();
 

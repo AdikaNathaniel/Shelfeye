@@ -6,7 +6,8 @@ import { useShelfName } from "./DataProvider";
 
 type State = "connecting" | "watching" | "retrying" | "gave-up" | "timed-out";
 
-const FIRST_FRAME_TIMEOUT_MS = 20_000; // the Pi needs a few seconds to switch to video
+// A camera finishing a count first (OpenAI can take up to ~2 minutes) sends its first frame late.
+const FIRST_FRAME_TIMEOUT_MS = 125_000;
 const RETRY_DELAYS_MS = [2_000, 4_000, 8_000];
 // Each attempt pauses counting on the shelf, so a forgotten window must not retry forever.
 const MAX_ATTEMPTS = RETRY_DELAYS_MS.length + 1;
@@ -83,7 +84,9 @@ export default function LiveView({ nodeId, onClose }: { nodeId: string; onClose:
             <>
               {/* Sits under the image and shows until the first frame covers it. */}
               <p className="live-message">
-                {attempt === 0 ? "Connecting to the camera… this can take a few seconds." : "Reconnecting to the camera…"}
+                {attempt === 0
+                  ? "Connecting to the camera… If it's in the middle of a count, this can take up to 2 minutes."
+                  : "Reconnecting to the camera…"}
               </p>
               {/* Unmounting this <img> closes the stream, which lets the Pi resume counting. */}
               {/* eslint-disable-next-line @next/next/no-img-element */}

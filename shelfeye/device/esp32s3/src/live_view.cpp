@@ -7,6 +7,7 @@
 
 #include "camera.h"
 #include "net.h"
+#include "store.h"
 #include "ws_client.h"
 
 namespace live_view {
@@ -287,12 +288,44 @@ static esp_err_t pageHandler(httpd_req_t* req) {
       "<!doctype html><html><head><meta name=viewport content='width=device-width,initial-scale=1'>"
       "<title>ShelfEye " + config->nodeId + " (local)</title>"
       "<style>body{margin:0;background:#000;color:#ccc;font:14px sans-serif;text-align:center}"
-      "img{display:block;width:100%;max-width:960px;margin:0 auto}p{margin:10px}</style></head><body>"
+      "img{display:block;max-width:100%;max-height:80vh;margin:0 auto}p{margin:10px}"
+      ".turn{display:flex;gap:10px;justify-content:center;align-items:center;margin:12px}"
+      "button{font:600 15px sans-serif;padding:10px 16px;border-radius:8px;border:0;background:#f97316;color:#fff;cursor:pointer}"
+      "button:disabled{opacity:.5}#angle{min-width:110px}</style></head><body>"
       "<img src='/stream?key=" + key + "' alt='Live view'>"
+      "<div class=turn><button id=left>&#8634; Turn left</button><span id=angle>Turned " +
+      String(camera::rotation()) + "&deg;</span><button id=right>Turn right &#8635;</button></div>"
+      "<p>Turn the picture until the shelf looks right. The board keeps it, and it applies to the "
+      "dashboard's live view and the photos it counts.</p>"
       "<p>ShelfEye " + config->nodeId + ", local live view. Counting pauses while this page is open.</p>"
-      "</body></html>";
+      "<script>"
+      "const k='" + key + "';"
+      "async function turn(d){for(const b of document.querySelectorAll('button'))b.disabled=true;"
+      "try{const r=await fetch('/rotate?key='+k+'&turn='+d);const j=await r.json();"
+      "document.getElementById('angle').textContent='Turned '+j.rotate+'\\u00b0';}"
+      "catch(e){document.getElementById('angle').textContent='Couldn\\'t turn it, try again';}"
+      "for(const b of document.querySelectorAll('button'))b.disabled=false;}"
+      "document.getElementById('left').onclick=()=>turn('left');"
+      "document.getElementById('right').onclick=()=>turn('right');"
+      "</script></body></html>";
   httpd_resp_set_type(req, "text/html");
   return httpd_resp_send(req, html.c_str(), html.length());
+}
+
+// /rotate?key=...&turn=left|right: turns every picture a quarter turn and keeps it.
+static esp_err_t rotateHandler(httpd_req_t* req) {
+  char query[96], turn[8];
+  if (!keyMatches(req) || httpd_req_get_url_query_str(req, query, sizeof(query)) != ESP_OK ||
+      httpd_query_key_value(query, "turn", turn, sizeof(turn)) != ESP_OK) {
+    httpd_resp_set_status(req, "403 Forbidden");
+    return httpd_resp_sendstr(req, "Wrong or missing key");
+  }
+  const int now = camera::rotation() + (strcmp(turn, "left") == 0 ? 270 : 90);
+  camera::setRotation(now);
+  store::saveRotation(camera::rotation());
+  const String body = String("{\"rotate\":") + camera::rotation() + "}";
+  httpd_resp_set_type(req, "application/json");
+  return httpd_resp_send(req, body.c_str(), body.length());
 }
 
 static esp_err_t streamHandler(httpd_req_t* req) {
@@ -357,8 +390,10 @@ static void startLocalServer() {
   }
   httpd_uri_t page = {.uri = "/", .method = HTTP_GET, .handler = pageHandler, .user_ctx = nullptr};
   httpd_uri_t stream = {.uri = "/stream", .method = HTTP_GET, .handler = streamHandler, .user_ctx = nullptr};
+  httpd_uri_t rotate = {.uri = "/rotate", .method = HTTP_GET, .handler = rotateHandler, .user_ctx = nullptr};
   httpd_register_uri_handler(server, &page);
   httpd_register_uri_handler(server, &stream);
+  httpd_register_uri_handler(server, &rotate);
 }
 
 void start(const Config& cfg) {

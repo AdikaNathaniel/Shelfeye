@@ -14,7 +14,7 @@ from pymongo.errors import PyMongoError
 
 from assistant import router as assistant_router
 from auth import current_user, router as auth_router
-from cameras import board_clash, camera_names, check_camera, router as cameras_router
+from cameras import board_clash, camera_names, check_camera, device_router as camera_device_router, router as cameras_router
 from db import api_doc, database
 from live import router as live_router
 from password_reset import router as password_reset_router
@@ -60,6 +60,7 @@ class Heartbeat(BaseModel):
 
 app = FastAPI(title="ShelfEye")
 app.include_router(auth_router)
+app.include_router(camera_device_router)  # before the dashboard's camera routes, so /enroll isn't taken for an ID
 app.include_router(cameras_router)
 app.include_router(shelves_router)
 app.include_router(settings_router)
@@ -162,6 +163,8 @@ def get_nodes():
             "node_id": node_id,
             "name": added[node_id]["name"] if node_id in added else "",
             "added": node_id in added,
+            "auto_added": bool(added.get(node_id, {}).get("auto")),  # added itself on its first start-up
+            "added_at": added.get(node_id, {}).get("created_at", ""),
             "last_seen": row.get("last_seen") or "",
             "live_view": bool(row.get("live_view")),
             "local_ip": row.get("local_ip") or "",

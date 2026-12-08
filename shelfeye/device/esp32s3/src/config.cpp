@@ -59,7 +59,11 @@ bool loadConfig(Config& cfg, String& error) {
   while (cfg.serverUrl.endsWith("/")) cfg.serverUrl.remove(cfg.serverUrl.length() - 1);
   // A camera added on the dashboard's Cameras page has its own key, which only works
   // for its own camera ID. Without one, the shared device token is used (older set-ups).
-  cfg.deviceToken = get("SHELFEYE_CAMERA_KEY", get("SHELFEYE_DEVICE_TOKEN", "").c_str());
+  cfg.sharedToken = get("SHELFEYE_DEVICE_TOKEN", "");
+  cfg.keyInSettings = !get("SHELFEYE_CAMERA_KEY", "").isEmpty();
+  cfg.deviceToken = cfg.keyInSettings ? get("SHELFEYE_CAMERA_KEY", "") : cfg.sharedToken;
+  // (Usually neither is needed: a new board adds itself to the dashboard on its first
+  // start-up and keeps the camera ID and key it gets; see uploader::enroll.)
   cfg.captureIntervalSeconds = get("CAPTURE_INTERVAL_SECONDS", "180").toInt();
   cfg.changeThreshold = get("CHANGE_THRESHOLD", "0.01").toFloat();
   cfg.recheckMinutes = get("RECHECK_MINUTES", "30").toInt();
@@ -73,6 +77,9 @@ bool loadConfig(Config& cfg, String& error) {
   cfg.frameSize = get("FRAME_SIZE", "UXGA");
   cfg.frameSize.toUpperCase();
   cfg.jpegQuality = constrain(get("JPEG_QUALITY", "10").toInt(), 4, 63);
+  // Degrees clockwise, to match how the camera is mounted; -90 means the same as 270.
+  cfg.rotate = ((get("ROTATE", "0").toInt() % 360) + 360) % 360;
+  if (cfg.rotate % 90) cfg.rotate = 0;
 
   // Product list: /catalog.json (a JSON list, as on the Pi) or CATALOG=a,b,c in the env file.
   cfg.catalog.clear();

@@ -20,7 +20,7 @@ from auth import current_user
 from cameras import check_camera
 
 WAIT_SECONDS = 25  # how long a camera's /live/wait request is held open
-FIRST_FRAME_SECONDS = 30  # the camera needs a few seconds to notice and switch to video
+FIRST_FRAME_SECONDS = 120  # the camera may first finish a count in progress (up to ~2 minutes with OpenAI)
 NEXT_FRAME_SECONDS = 15  # end a stream when the camera stops sending
 MAX_FRAME_BYTES = 2 * 1024 * 1024
 

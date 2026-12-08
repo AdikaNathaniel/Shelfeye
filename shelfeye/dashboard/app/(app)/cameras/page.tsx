@@ -87,11 +87,11 @@ function AddCameraForm({ nodeId, onAdded, onCancel }: {
     <section className="card">
       <div className="card-head">
         <div>
-          <h2>{nodeId ? `Add camera ${nodeId}` : "Add a camera"}</h2>
+          <h2>{nodeId ? `Set up a key for ${nodeId}` : "Set up a camera by hand"}</h2>
           <p>
             {nodeId
-              ? "This board already reports under this ID. Adding it gives it its own key; until the key is on the board, it stops sending."
-              : "One board per shelf. You'll get the camera ID and its own key to put on the board."}
+              ? "This gives the board its own key. Until the key is on the board, it stops sending."
+              : "Usually not needed: boards add themselves. Use this for a board that can't, e.g. one without the shared device token."}
           </p>
         </div>
       </div>
@@ -129,6 +129,7 @@ function CameraCard({ node, onLive, onKey, onAdd }: {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
 
+  const isNew = node.auto_added && !!node.added_at && Date.now() - new Date(node.added_at).getTime() < 24 * 3600 * 1000;
   const products = (data?.inventory ?? []).filter((r) => r.node_id === node.node_id);
   const low = products.filter((r) => r.count <= LOW_STOCK).length;
   const ok = isReporting(node);
@@ -166,7 +167,10 @@ function CameraCard({ node, onLive, onKey, onAdd }: {
               <button className="btn btn-primary" type="submit" disabled={busy || !name.trim()}>Save</button>
             </form>
           ) : (
-            <div className="camera-name">{title}</div>
+            <div className="camera-name">
+              {title}
+              {isNew && <span className="new-badge" title={`Added itself ${timeAgo(node.added_at)}`}>New</span>}
+            </div>
           )}
           <div className="row-sub">
             Camera ID <code>{node.node_id}</code>
@@ -191,8 +195,11 @@ function CameraCard({ node, onLive, onKey, onAdd }: {
       )}
       {!node.added && (
         <p className="camera-note">
-          <span>Not added yet: this board uses the shared token, so another board could send data as this camera.</span>
-          <button className="btn btn-soft" onClick={onAdd}>Add this camera</button>
+          <span>
+            This board runs older ShelfEye software, so it shares one token with every board. Update its firmware and
+            it gets its own key by itself, or set one up by hand.
+          </span>
+          <button className="btn btn-soft" onClick={onAdd}>Set up its key by hand</button>
         </p>
       )}
       <FormError message={error} />
@@ -222,7 +229,10 @@ function CameraCard({ node, onLive, onKey, onAdd }: {
         <div className="camera-manage">
           {confirm === "key" ? (
             <>
-              <span className="small">The board stops sending until it has the new key. Continue?</span>
+              <span className="small">
+                The old key stops working. A board that added itself gets the new key on its own within 5 minutes;
+                one set up by hand needs the new key put on it. Continue?
+              </span>
               <button className="btn btn-primary" disabled={busy} onClick={() => run(async () => onKey(await newCameraKey(node.node_id)))}>
                 New key
               </button>
@@ -230,7 +240,10 @@ function CameraCard({ node, onLive, onKey, onAdd }: {
             </>
           ) : confirm === "remove" ? (
             <>
-              <span className="small">Remove this camera and its current counts and photos? Past activity stays.</span>
+              <span className="small">
+                Remove this camera and its current counts and photos? Past activity stays. If the board is still
+                switched on, it adds itself again.
+              </span>
               <button className="btn btn-danger" disabled={busy} onClick={() => run(() => removeCamera(node.node_id))}>Remove</button>
               <button className="btn btn-ghost" disabled={busy} onClick={() => setConfirm("")}>Cancel</button>
             </>
@@ -270,8 +283,11 @@ export default function CamerasPage() {
   return (
     <div className="cameras">
       <div className="cameras-head">
-        <p className="muted small">Each board watches one shelf and has its own camera ID and key, so their counts never mix.</p>
-        {adding === null && <button className="btn btn-primary" onClick={() => startAdding("")}><PlusIcon size={16} /> Add camera</button>}
+        <p className="muted small">
+          Boards add themselves: switch one on with ShelfEye on it and it appears here within a minute, with its own
+          camera ID and key, so counts from different shelves never mix.
+        </p>
+        {adding === null && <button className="btn" onClick={() => startAdding("")}><PlusIcon size={16} /> Set up by hand</button>}
       </div>
 
       {shownKey && <KeyPanel camera={shownKey} onDone={() => setShownKey(null)} />}
@@ -280,7 +296,7 @@ export default function CamerasPage() {
       {!data.nodes.length ? (
         <div className="card">
           <EmptyState icon={<CameraIcon />} title="No cameras yet">
-            Click <strong>Add camera</strong> to get a camera ID and key for your first board.
+            Switch on a board with ShelfEye on it, connected to Wi-Fi. It adds itself and shows up here within a minute.
           </EmptyState>
         </div>
       ) : (

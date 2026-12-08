@@ -1,6 +1,13 @@
 """Cameras: one board (ESP32 or Pi) per shelf, each kept apart from the others.
 
-A camera is added on the dashboard's Cameras page. That creates its camera ID
+Boards add themselves: on its first start-up a board calls /api/cameras/enroll
+with the shared device token and its hardware ID (MAC address). The server makes
+a camera for that board, with its own camera ID and key, and the board keeps the
+key in its own memory. If the ID it asks for is already used by another board, it
+gets a different one, so two boards never mix even if they were set up with the
+same settings file. The camera just appears on the dashboard's Cameras page.
+
+A camera can also be added by hand on the Cameras page. That creates its camera ID
 (what the board sends as SHELFEYE_NODE_ID) and its own secret key
 (SHELFEYE_CAMERA_KEY). From then on the server only accepts data for that
 camera ID with that key, so a board can never write into another camera's
@@ -14,23 +21,27 @@ Each board also sends its own hardware ID (its MAC address) in an X-Board-Id
 header. If two different boards report under one camera ID, the camera is
 flagged so the dashboard can warn about it.
 
-Collection `cameras`: {_id: camera ID, name, key_hash, created_at, key_created_at}
+Collection `cameras`: {_id: camera ID, name, key_hash, created_at, key_created_at,
+                       board_id (the board it belongs to, once known), auto (added itself)}
 """
 import hashlib
 import re
 import secrets
 from datetime import datetime, timedelta, timezone
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, Header, HTTPException
 from pydantic import BaseModel
+from pymongo.errors import DuplicateKeyError
 
 import auth
 from auth import current_user
 from db import database
 
 router = APIRouter(prefix="/api/cameras", dependencies=[Depends(current_user)])
+device_router = APIRouter(prefix="/api/cameras")  # for the boards themselves
 
 ID_PATTERN = re.compile(r"^[a-z0-9][a-z0-9-]{0,39}$")
+BOARD_PATTERN = re.compile(r"^[0-9A-F]{2}(:[0-9A-F]{2}){5}$")  # a MAC address
 KEY_PREFIX = "sek_"
 CLASH_MINUTES = 15   # two boards seen under one camera ID within this long: a clash...
 CLASH_SHOWN_HOURS = 2  # ...and the warning stays this long after the last time it happened
@@ -64,7 +75,10 @@ def check_camera(node_id, authorization, board_id=""):
     else:
         auth.check_device_token(authorization)
     if board_id:
-        _note_board(db, node_id, board_id.strip()[:40])
+        board_id = board_id.strip().upper()[:40]
+        _note_board(db, node_id, board_id)
+        if camera:  # a camera added by hand belongs to the first board that uses its key
+            db.cameras.update_one({"_id": node_id, "board_id": {"$exists": False}}, {"$set": {"board_id": board_id}})
 
 
 def _note_board(db, node_id, board_id):
@@ -88,6 +102,63 @@ def board_clash(node):
 
 def camera_names(db):
     return {c["_id"]: c for c in db.cameras.find({}, {"key_hash": 0})}
+
+
+class Enrolment(BaseModel):
+    board_id: str          # the board's MAC address
+    node_id: str = ""      # the camera ID in its settings file, if it has one
+
+
+def _id_free(db, node_id, board_id):
+    """Can this board have this camera ID? Not if another board has it, or reports under it."""
+    camera = db.cameras.find_one({"_id": node_id}, {"board_id": 1, "auto": 1})
+    if camera:
+        # A camera added by hand that no board has used yet can be claimed by ID.
+        return not camera.get("board_id") and not camera.get("auto") and not db.nodes.find_one({"_id": node_id}, {"_id": 1})
+    node = db.nodes.find_one({"_id": node_id}, {"board_id": 1, "board_seen": 1}) or {}
+    other = node.get("board_id")
+    return not other or other == board_id
+
+
+@device_router.post("/enroll")
+def enroll(body: Enrolment, authorization: str = Header("")):
+    """A board adds itself (or, if its key was lost or replaced, gets a new one).
+    Returns its camera ID, name and key."""
+    auth.check_device_token(authorization)
+    board_id = body.board_id.strip().upper()
+    if not BOARD_PATTERN.match(board_id):
+        raise HTTPException(status_code=400, detail="board_id must be the board's MAC address")
+    db = database()
+    key = _new_key()
+    now = _now().isoformat(timespec="seconds")
+
+    mine = db.cameras.find_one({"board_id": board_id})
+    if mine:  # this board was added before: a new key, same camera
+        db.cameras.update_one({"_id": mine["_id"]}, {"$set": {"key_hash": _hash(key), "key_created_at": now}})
+        return {"node_id": mine["_id"], "name": mine["name"], "key": key}
+
+    tail = board_id.replace(":", "")[-4:].lower()
+    wanted = body.node_id.strip().lower()
+    wanted = wanted if ID_PATTERN.match(wanted) else ""
+    base = wanted or f"camera-{tail}"
+    candidates = [base, f"{base}-{tail}"] + [f"{base}-{tail}-{n}" for n in range(2, 50)]
+    for node_id in candidates:
+        if not _id_free(db, node_id, board_id):
+            continue
+        existing = db.cameras.find_one({"_id": node_id}, {"name": 1})
+        # Named after its camera ID, so a board that got a different ID than it asked for is told apart.
+        name = existing["name"] if existing else (node_id if wanted else f"Camera {tail.upper()}")
+        try:
+            db.cameras.update_one(
+                {"_id": node_id},
+                {"$set": {"key_hash": _hash(key), "key_created_at": now, "board_id": board_id},
+                 "$setOnInsert": {"name": name, "created_at": now, "auto": True}},
+                upsert=True,
+            )
+        except DuplicateKeyError:
+            continue  # another board took it a moment ago
+        return {"node_id": node_id, "name": name, "key": key}
+    raise HTTPException(status_code=409, detail="Couldn't find a free camera ID for this board")
 
 
 # ---------- the dashboard's side ----------

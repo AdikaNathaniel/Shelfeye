@@ -90,6 +90,33 @@ void setKeepImagesDays(uint32_t days) {
   }
 }
 
+int savedRotation(int fromSettings) {
+  if (prefs.getInt("rot_env", -1) != fromSettings) {  // ROTATE was changed in the settings file
+    prefs.putInt("rot_env", fromSettings);
+    prefs.remove("rot");
+    return fromSettings;
+  }
+  return prefs.getInt("rot", fromSettings);
+}
+
+void saveRotation(int degrees) { prefs.putInt("rot", degrees); }
+
+bool loadCamera(String& nodeId, String& key) {
+  nodeId = prefs.getString("cam_id", "");
+  key = prefs.getString("cam_key", "");
+  return !nodeId.isEmpty() && !key.isEmpty();
+}
+
+void saveCamera(const String& nodeId, const String& key) {
+  prefs.putString("cam_id", nodeId);
+  prefs.putString("cam_key", key);
+}
+
+void clearCamera() {
+  prefs.remove("cam_id");
+  prefs.remove("cam_key");
+}
+
 bool saveFingerprint(const uint8_t* fp) { return storage::writeBytes(FINGERPRINT_PATH, fp, imaging::FP_SIZE); }
 bool loadFingerprint(uint8_t* fp) { return storage::readBytes(FINGERPRINT_PATH, fp, imaging::FP_SIZE); }
 

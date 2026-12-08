@@ -22,7 +22,9 @@ export type StockEvent = {
 export type ShelfNode = {
   node_id: string;
   name: string; // set when the camera was added on the Cameras page
-  added: boolean; // added on the Cameras page (has its own key); false = reporting with the shared token
+  added: boolean; // has its own key (added itself, or by hand); false = reporting with the shared token
+  auto_added: boolean; // the board added itself on its first start-up
+  added_at: string; // when it was added ("" if not added)
   last_seen: string; // "" until its first check-in
   live_view: boolean; // the camera relays a live view through the server
   // The camera's own video page (ESP32), reachable only from its Wi-Fi network.
@@ -99,7 +101,19 @@ export async function fetchDashboard(): Promise<DashboardData> {
     getJson<ShelfNode[]>("/api/nodes"),
     getJson<Shelf[]>("/api/shelves"),
   ]);
-  return { inventory, events, nodes, shelves };
+  // Defaults for fields an older server doesn't send (e.g. while the server is still
+  // redeploying after the dashboard), so no page breaks on a missing field.
+  const fullNodes = nodes.map((n) => ({
+    ...n,
+    name: n.name ?? "",
+    added: n.added ?? false,
+    auto_added: n.auto_added ?? false,
+    added_at: n.added_at ?? "",
+    board_id: n.board_id ?? "",
+    board_clash: n.board_clash ?? [],
+    last_seen: n.last_seen ?? "",
+  }));
+  return { inventory, events, nodes: fullNodes, shelves };
 }
 
 export const createShelf = (name: string, node_id: string | null) => postJson<Shelf>("/api/shelves", { name, node_id });

@@ -18,6 +18,7 @@ static const framesize_t PREVIEW_SIZE = FRAMESIZE_VGA;  // 640x480 keeps live vi
 static bool sensorMakesJpeg = true;
 static camera_config_t activeConfig;  // how the camera was started, for restarts at another size
 static int softwareJpegQuality = 85;  // 0-100, for sensors without JPEG
+static int rotation_ = 0;             // degrees clockwise
 
 static framesize_t parseFrameSize(const String& name) {
   if (name == "QXGA") return FRAMESIZE_QXGA;  // 2048x1536 (OV3660 only)
@@ -176,9 +177,75 @@ static size_t writeToSink(void* arg, size_t index, const void* data, size_t len)
   return len;
 }
 
+void setRotation(int degrees) {
+  rotation_ = ((degrees % 360) + 360) % 360 / 90 * 90;
+  Serial.printf("Pictures are turned %d degrees clockwise\n", rotation_);
+}
+
+int rotation() { return rotation_; }
+
+// A copy of a raw RGB565 frame turned clockwise by `deg` (90, 180 or 270), in PSRAM;
+// w and h are its new size. Copied in 16 x 16 tiles, which keeps PSRAM reads and
+// writes close together (much faster than walking whole columns).
+static uint8_t* rotatedCopy(const camera_fb_t* fb, int deg, size_t& w, size_t& h) {
+  const size_t W = fb->width, H = fb->height;
+  const bool sideways = deg == 90 || deg == 270;
+  w = sideways ? H : W;
+  h = sideways ? W : H;
+  uint16_t* dst = static_cast<uint16_t*>(ps_malloc(W * H * 2));
+  if (!dst) return nullptr;
+  const uint16_t* src = reinterpret_cast<const uint16_t*>(fb->buf);
+  const size_t T = 16;
+  for (size_t by = 0; by < h; by += T) {
+    for (size_t bx = 0; bx < w; bx += T) {
+      const size_t yEnd = min(by + T, h), xEnd = min(bx + T, w);
+      for (size_t y = by; y < yEnd; y++) {
+        for (size_t x = bx; x < xEnd; x++) {
+          size_t sx, sy;
+          if (deg == 90) {          // clockwise: the left edge becomes the top
+            sx = y;
+            sy = H - 1 - x;
+          } else if (deg == 270) {  // anticlockwise: the right edge becomes the top
+            sx = W - 1 - y;
+            sy = x;
+          } else {                  // upside down
+            sx = W - 1 - x;
+            sy = H - 1 - y;
+          }
+          dst[y * w + x] = src[sy * W + sx];
+        }
+      }
+    }
+  }
+  return reinterpret_cast<uint8_t*>(dst);
+}
+
 // Turns a camera frame into a JPEG in PSRAM (copied, or encoded for raw sensors).
-static bool toPhoto(camera_fb_t* fb, Photo& out, bool wantGrey) {
+static bool toPhoto(camera_fb_t* frame, Photo& out, bool wantGrey) {
   out = Photo();
+  // Turned to match how the camera is mounted, before anything else sees it, so
+  // the fingerprint, the counted photo and the live view all agree.
+  camera_fb_t turned;
+  uint8_t* turnedBuf = nullptr;
+  camera_fb_t* fb = frame;
+  const int turn = rotation_;  // read once: the local page may change it meanwhile
+  if (turn && frame->format != PIXFORMAT_JPEG) {
+    size_t w, h;
+    turnedBuf = rotatedCopy(frame, turn, w, h);
+    if (turnedBuf) {
+      turned = *frame;
+      turned.buf = turnedBuf;
+      turned.width = w;
+      turned.height = h;
+      fb = &turned;
+    } else {
+      Serial.println("Not enough memory to turn the picture; using it as taken");
+    }
+  }
+  struct FreeTurned {
+    uint8_t* p;
+    ~FreeTurned() { free(p); }
+  } freeTurned{turnedBuf};
   out.width = fb->width;
   out.height = fb->height;
   if (fb->format == PIXFORMAT_JPEG) {

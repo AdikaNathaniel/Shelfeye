@@ -21,6 +21,9 @@ struct Photo {
 };
 
 bool begin(const String& frameSize, int jpegQuality);
+// Turns every photo and live frame clockwise by 0, 90, 180 or 270 degrees (raw sensors only).
+void setRotation(int degrees);
+int rotation();  // degrees clockwise now in use
 
 // A fresh full-resolution photo for counting. Returns false if live view has
 // the camera or the capture failed.

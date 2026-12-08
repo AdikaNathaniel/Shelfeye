@@ -8,6 +8,13 @@ namespace uploader {
 
 // Tells the server this camera is alive; applies the dashboard's settings it sends back.
 bool sendHeartbeat(const Config& cfg);
+// The HTTP status of the last heartbeat (401: the server doesn't accept this board's key).
+int lastHeartbeatStatus();
+
+// Adds this board to the dashboard as its own camera (or gets a new key for it, if it
+// was added before), and keeps the camera ID and key it gets in the board's memory.
+// On success, `cfg` uses them. Needs the shared device token.
+bool enroll(Config& cfg);
 
 // Sends queued readings, oldest first. Anything unsent stays queued for next time.
 void flushOutbox(const Config& cfg);

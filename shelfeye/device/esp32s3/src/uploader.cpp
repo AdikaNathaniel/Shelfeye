@@ -19,6 +19,37 @@ static String boardId() {
   return id;
 }
 
+static int heartbeatStatus = 0;
+int lastHeartbeatStatus() { return heartbeatStatus; }
+
+bool enroll(Config& cfg) {
+  if (cfg.serverUrl.isEmpty() || cfg.sharedToken.isEmpty()) return false;
+  HTTPClient http;
+  if (!conn.begin(http, cfg.serverUrl + "/api/cameras/enroll", 20000)) return false;
+  http.addHeader("Authorization", "Bearer " + cfg.sharedToken);
+  http.addHeader("Content-Type", "application/json");
+  JsonDocument req;
+  req["board_id"] = boardId();
+  req["node_id"] = cfg.nodeId;  // the ID it's asking for; the server picks another if a different board has it
+  String reqBody;
+  serializeJson(req, reqBody);
+  int status = http.POST(reqBody);
+  String body = status > 0 ? http.getString() : "";
+  http.end();
+  JsonDocument doc;
+  if (status != 200 || deserializeJson(doc, body) || !doc["node_id"].is<const char*>() || !doc["key"].is<const char*>()) {
+    Serial.printf("Couldn't add this board to the dashboard yet (%d %s), will try again\n", status,
+                  status < 0 ? HTTPClient::errorToString(status).c_str() : body.substring(0, 120).c_str());
+    return false;
+  }
+  cfg.nodeId = doc["node_id"].as<String>();
+  cfg.deviceToken = doc["key"].as<String>();
+  store::saveCamera(cfg.nodeId, cfg.deviceToken);
+  Serial.printf("Added to the dashboard as camera \"%s\" (%s), with its own key\n", cfg.nodeId.c_str(),
+                doc["name"] | "");
+  return true;
+}
+
 bool sendHeartbeat(const Config& cfg) {
   if (cfg.serverUrl.isEmpty()) return false;
   HTTPClient http;
@@ -38,14 +69,15 @@ bool sendHeartbeat(const Config& cfg) {
   String hbBody;
   serializeJson(hb, hbBody);
   int status = http.POST(hbBody);
+  heartbeatStatus = status;
   String body = status > 0 ? http.getString() : "";
   http.end();
   if (status != 200) {
     Serial.printf("Heartbeat failed: %d %s\n", status, status < 0 ? HTTPClient::errorToString(status).c_str() : body.c_str());
-    if (status == 401) {
-      Serial.printf("The server doesn't accept this board as camera \"%s\". If it was added on the Cameras page, put "
-                    "its key in data/.env as SHELFEYE_CAMERA_KEY=... and upload the settings again "
-                    "(python -m platformio run -t uploadfs)\n", cfg.nodeId.c_str());
+    if (status == 401 && cfg.keyInSettings) {
+      Serial.printf("The server doesn't accept SHELFEYE_CAMERA_KEY for camera \"%s\". Make a new key on the Cameras "
+                    "page, or delete the SHELFEYE_CAMERA_KEY line so the board adds itself, then upload the settings "
+                    "again (python -m platformio run -t uploadfs)\n", cfg.nodeId.c_str());
     }
     return false;
   }

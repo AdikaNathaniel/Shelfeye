@@ -61,6 +61,8 @@ def _create_indexes(db):
     db.marks.create_index([("node_id", ASCENDING), ("seen", ASCENDING), ("captured_at", DESCENDING)])
     # Shelf names are unique ignoring case (name_key is the lowercased name);
     # each camera belongs to at most one shelf.
+    # Each board belongs to at most one camera.
+    db.cameras.create_index("board_id", unique=True, partialFilterExpression={"board_id": {"$type": "string"}})
     db.shelves.create_index("name_key", unique=True)
     db.shelves.create_index("node_id", unique=True, partialFilterExpression={"node_id": {"$type": "string"}})
 

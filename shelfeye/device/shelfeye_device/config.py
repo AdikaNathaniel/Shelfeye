@@ -39,6 +39,8 @@ class Config:
     live_view: bool
     live_view_fps: float
     live_view_max_minutes: int
+    shared_token: str = ""  # SHELFEYE_DEVICE_TOKEN: lets a new camera add itself to the dashboard
+    key_in_settings: bool = False  # SHELFEYE_CAMERA_KEY set by hand: don't add itself
 
 
 def load_config(env_path=DEFAULT_ENV_PATH):
@@ -64,8 +66,10 @@ def load_config(env_path=DEFAULT_ENV_PATH):
         openai_api_key=api_key,
         openai_model=get("OPENAI_MODEL", "gpt-4.1-mini"),
         server_url=get("SHELFEYE_SERVER_URL", "").rstrip("/"),
-        # The camera's own key from the dashboard's Cameras page, else the shared token.
+        # The camera's own key if set by hand, else the shared token (until it adds itself).
         device_token=get("SHELFEYE_CAMERA_KEY") or get("SHELFEYE_DEVICE_TOKEN", ""),
+        shared_token=get("SHELFEYE_DEVICE_TOKEN", ""),
+        key_in_settings=bool(get("SHELFEYE_CAMERA_KEY")),
         data_dir=data_dir,
         catalog=catalog,
         capture_interval=int(get("CAPTURE_INTERVAL_SECONDS", "180")),

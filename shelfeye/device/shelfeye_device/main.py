@@ -11,7 +11,7 @@ from .config import DEFAULT_ENV_PATH, load_config
 from .imaging import changed_fraction, fingerprint, jpeg_for_api
 from .live_view import LiveView
 from .store import Store
-from .uploader import flush_outbox, send_heartbeat
+from .uploader import enroll, flush_outbox, forget_camera, load_camera, send_heartbeat
 from .vision import analyze_image
 
 log = logging.getLogger("shelfeye")
@@ -86,6 +86,8 @@ def run(cfg, store):
     from .camera import Camera
 
     camera = Camera()
+    # This camera's own ID and key on the dashboard: kept from when it added itself, or added now.
+    own_key = cfg.key_in_settings or load_camera(cfg) or enroll(cfg)
     if cfg.live_view and cfg.server_url:
         LiveView(
             camera, cfg.server_url, cfg.node_id, cfg.device_token, cfg.live_view_max_minutes, cfg.live_view_fps
@@ -96,8 +98,16 @@ def run(cfg, store):
 
     while True:
         if time.time() - last_heartbeat > HEARTBEAT_SECONDS:
+            if not own_key and enroll(cfg):
+                raise SystemExit("Restarting to use the new camera ID and key")  # systemd starts it again
             live_view = cfg.live_view and bool(cfg.server_url)
             settings = send_heartbeat(cfg.server_url, cfg.node_id, cfg.device_token, live_view)
+            if settings and settings.get("_rejected"):
+                if own_key and not cfg.key_in_settings:
+                    # A new key was made, or the camera removed, on the dashboard: add it again.
+                    forget_camera(cfg)
+                    raise SystemExit("The server no longer accepts this camera's key; restarting to add it again")
+                settings = None
             apply_server_settings(settings, store)
             last_heartbeat = time.time()
 
