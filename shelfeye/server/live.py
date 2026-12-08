@@ -17,7 +17,7 @@ from fastapi import APIRouter, Depends, Header, HTTPException, Request, WebSocke
 from fastapi.responses import StreamingResponse
 
 from auth import current_user
-from cameras import check_camera
+from cameras import check_camera, note_contact
 
 WAIT_SECONDS = 25  # how long a camera's /live/wait request is held open
 FIRST_FRAME_SECONDS = 120  # the camera may first finish a count in progress (up to ~2 minutes with OpenAI)
@@ -98,6 +98,7 @@ async def frames_socket(websocket: WebSocket, node_id: str):
             if message["type"] == "websocket.disconnect":
                 return
             frame = message.get("bytes")
+            note_contact(node_id)  # streaming, so not polling /live/wait: still online
             if frame and len(frame) <= MAX_FRAME_BYTES:
                 await _publish(channel, frame)
             if not channel.viewers:

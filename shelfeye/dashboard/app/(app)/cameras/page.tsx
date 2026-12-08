@@ -46,7 +46,7 @@ function KeyPanel({ camera, onDone }: { camera: CameraKey; onDone: () => void })
           <li>On the ESP32: replace the <code>SHELFEYE_NODE_ID</code> line in <code>device/esp32s3/data/.env</code> and
             add the key line, then run <code>python -m platformio run -t uploadfs</code> with the board plugged in.</li>
           <li>On a Raspberry Pi: put them in <code>/etc/shelfeye/shelfeye.env</code> and restart ShelfEye.</li>
-          <li>The camera shows as reporting here after its next check-in (within 5 minutes).</li>
+          <li>The camera shows as Online here once it connects (within a minute or two).</li>
         </ol>
         <p className="key-warning small">
           <AlertIcon size={15} /> This key is shown only now. If it&apos;s lost, make a new one from the camera&apos;s card.
@@ -178,7 +178,7 @@ function CameraCard({ node, onLive, onKey, onAdd }: {
           </div>
           <div className="camera-status">
             <span className={`dot ${ok ? "" : "stale"}`} />
-            {!node.last_seen ? "Waiting for its first check-in" : <>{ok ? "Reporting" : "Not heard from recently"} · {timeAgo(node.last_seen)}</>}
+            {!node.last_contact ? "Offline · waiting for it to connect" : ok ? "Online" : <>Offline · last seen {timeAgo(node.last_contact)}</>}
           </div>
           {node.board_id && <div className="row-sub camera-board">Board {node.board_id}</div>}
         </div>

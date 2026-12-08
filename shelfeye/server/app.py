@@ -14,7 +14,7 @@ from pymongo.errors import PyMongoError
 
 from assistant import router as assistant_router
 from auth import current_user, router as auth_router
-from cameras import board_clash, camera_names, check_camera, device_router as camera_device_router, router as cameras_router
+from cameras import board_clash, camera_names, check_camera, is_online, last_contact, device_router as camera_device_router, router as cameras_router
 from db import api_doc, database
 from live import router as live_router
 from password_reset import router as password_reset_router
@@ -166,6 +166,8 @@ def get_nodes():
             "auto_added": bool(added.get(node_id, {}).get("auto")),  # added itself on its first start-up
             "added_at": added.get(node_id, {}).get("created_at", ""),
             "last_seen": row.get("last_seen") or "",
+            "last_contact": last_contact(row),  # latest time it reached the server at all
+            "online": is_online(row),  # worked out here, so the browser's clock doesn't matter
             "live_view": bool(row.get("live_view")),
             "local_ip": row.get("local_ip") or "",
             "local_view_url": local_view_url(row),

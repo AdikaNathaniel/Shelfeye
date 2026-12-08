@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useState } from "react";
-import { LOW_STOCK } from "@/lib/api";
+import { LOW_STOCK, ShelfNode, timeAgo } from "@/lib/api";
 import { useShelfEye } from "./DataProvider";
 import {
   ActivityIcon, BoxIcon, CameraIcon, ChatIcon, LogOutIcon, Logo, OverviewIcon, SettingsIcon, ShelfIcon, SidebarCollapseIcon,
@@ -44,6 +44,49 @@ function Brand() {
         <div className="brand-name">ShelfEye</div>
         <div className="brand-sub">Smart shelf counting</div>
       </div>
+    </Link>
+  );
+}
+
+/** Top-right: are the shelf cameras on and connected? Links to the Cameras page. */
+function DeviceStatus({ nodes, connection }: { nodes: ShelfNode[] | undefined; connection: string }) {
+  if (connection === "offline") {
+    return (
+      <div className="status" role="status">
+        <span className="dot off" />
+        <strong>Server unreachable, retrying…</strong>
+      </div>
+    );
+  }
+  if (!nodes) return null;
+
+  const online = nodes.filter((n) => n.online);
+  const offline = nodes.filter((n) => !n.online);
+  let tone = "off";
+  let text: string;
+  let detail = "";
+  if (!nodes.length) {
+    tone = "stale";
+    text = "No cameras yet";
+  } else if (!offline.length) {
+    tone = "pulse";
+    text = nodes.length === 1 ? "Camera online" : `All ${nodes.length} cameras online`;
+  } else if (nodes.length === 1) {
+    const n = nodes[0];
+    text = "Camera offline";
+    detail = n.last_contact ? `last seen ${timeAgo(n.last_contact)}` : "never connected";
+  } else {
+    tone = online.length ? "wait" : "off";
+    text = online.length ? `${offline.length} of ${nodes.length} cameras offline` : "All cameras offline";
+  }
+  const title = nodes.map((n) => `${n.name || n.node_id}: ${n.online ? "online" : "offline"}`).join("\n");
+
+  return (
+    <Link href="/cameras" className={`status device-status ${tone === "pulse" ? "is-online" : "is-offline"}`}
+          role="status" title={title || undefined}>
+      <span className={`dot ${tone}`} />
+      <strong>{text}</strong>
+      {detail && <span className="status-detail">· {detail}</span>}
     </Link>
   );
 }
@@ -115,9 +158,12 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
       <div className="main">
         <div className="mobile-bar">
           <Brand />
-          <button className="icon-btn" onClick={signOut} title="Log out" aria-label="Log out">
-            <LogOutIcon />
-          </button>
+          <div className="mobile-actions">
+            <DeviceStatus nodes={data?.nodes} connection={connection} />
+            <button className="icon-btn" onClick={signOut} title="Log out" aria-label="Log out">
+              <LogOutIcon />
+            </button>
+          </div>
         </div>
 
         <header className="topbar">
@@ -125,12 +171,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
             <h1>{page.title}</h1>
             <p>{page.subtitle}</p>
           </div>
-          {connection === "offline" && (
-            <div className="status">
-              <span className="dot off" />
-              <strong>Server unreachable, retrying…</strong>
-            </div>
-          )}
+          <DeviceStatus nodes={data?.nodes} connection={connection} />
         </header>
 
         <main className="content">{children}</main>

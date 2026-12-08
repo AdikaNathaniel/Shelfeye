@@ -26,6 +26,8 @@ export type ShelfNode = {
   auto_added: boolean; // the board added itself on its first start-up
   added_at: string; // when it was added ("" if not added)
   last_seen: string; // "" until its first check-in
+  last_contact: string; // latest time it reached the server at all ("" if never)
+  online: boolean; // on and connected right now (the server decides, within about a minute)
   live_view: boolean; // the camera relays a live view through the server
   // The camera's own video page (ESP32), reachable only from its Wi-Fi network.
   // Missing or "" for cameras without one.
@@ -112,6 +114,9 @@ export async function fetchDashboard(): Promise<DashboardData> {
     board_id: n.board_id ?? "",
     board_clash: n.board_clash ?? [],
     last_seen: n.last_seen ?? "",
+    last_contact: n.last_contact ?? n.last_seen ?? "",
+    // An older server doesn't send `online`: fall back to the old check-in rule.
+    online: n.online ?? (!!n.last_seen && minutesAgo(n.last_seen) <= STALE_MINUTES),
   }));
   return { inventory, events, nodes: fullNodes, shelves };
 }
@@ -237,7 +242,7 @@ export function isToday(iso: string) {
 }
 
 export function isReporting(node: ShelfNode) {
-  return !!node.last_seen && minutesAgo(node.last_seen) <= STALE_MINUTES;
+  return node.online;
 }
 
 const cameraPath = (nodeId: string) => `/api/cameras/${encodeURIComponent(nodeId)}`;

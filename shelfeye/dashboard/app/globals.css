@@ -153,6 +153,10 @@ h1, h2, h3, p { margin: 0; }
 .topbar p { color: var(--muted); font-size: 13px; margin-top: 2px; }
 .status { display: inline-flex; align-items: center; gap: 8px; height: 32px; padding: 0 12px; border-radius: 999px; background: var(--surface); border: 1px solid var(--border); font-size: 12.5px; color: var(--muted); white-space: nowrap; }
 .status strong { color: var(--text); font-weight: 600; }
+.device-status { text-decoration: none; transition: border-color .15s; }
+.device-status:hover { border-color: var(--faint); }
+.device-status.is-offline { border-color: rgba(200, 60, 40, 0.35); }
+.mobile-actions { display: flex; align-items: center; gap: 8px; }
 .content { padding: 8px 32px 40px; max-width: 1240px; }
 .mobile-bar, .tabbar { display: none; }
 
@@ -166,6 +170,8 @@ h1, h2, h3, p { margin: 0; }
   .mobile-bar .brand { padding: 0; }
   .topbar { position: static; padding: 18px 16px 10px; background: none; backdrop-filter: none; }
   .topbar .status { display: none; }
+  .mobile-bar .status { height: 28px; padding: 0 10px; font-size: 12px; }
+  .mobile-bar .status-detail { display: none; }
   .content { padding: 4px 16px 32px; }
   .tabbar {
     display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; position: fixed; inset: auto 0 0 0; z-index: 6;

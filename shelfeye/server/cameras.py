@@ -27,6 +27,7 @@ Collection `cameras`: {_id: camera ID, name, key_hash, created_at, key_created_a
 import hashlib
 import re
 import secrets
+import time
 from datetime import datetime, timedelta, timezone
 
 from fastapi import APIRouter, Depends, Header, HTTPException
@@ -74,11 +75,48 @@ def check_camera(node_id, authorization, board_id=""):
             raise HTTPException(status_code=401, detail="Wrong camera key for this camera ID")
     else:
         auth.check_device_token(authorization)
+    note_contact(node_id)
     if board_id:
         board_id = board_id.strip().upper()[:40]
         _note_board(db, node_id, board_id)
         if camera:  # a camera added by hand belongs to the first board that uses its key
             db.cameras.update_one({"_id": node_id, "board_id": {"$exists": False}}, {"$set": {"board_id": board_id}})
+
+
+# Online / offline. A board with live view keeps a request open to the server all
+# the time (re-sent every WAIT_SECONDS in live.py), so silence for a little over a
+# minute means it's off or lost its connection. Boards without it (a Pi, or live
+# view turned off) only check in every 5 minutes, so they get longer.
+ONLINE_SECONDS_LIVE = 90
+ONLINE_SECONDS_HEARTBEAT = 7 * 60
+CONTACT_WRITE_SECONDS = 15  # write last_contact at most this often per camera
+_contact_written: dict[str, float] = {}
+
+
+def note_contact(node_id):
+    """Remembers that this camera just reached the server."""
+    now = time.monotonic()
+    if now - _contact_written.get(node_id, -1e9) < CONTACT_WRITE_SECONDS:
+        return
+    _contact_written[node_id] = now
+    database().nodes.update_one({"_id": node_id}, {"$set": {"last_contact": _now().isoformat(timespec="seconds")}},
+                                upsert=True)
+
+
+def last_contact(node):
+    """The latest time the camera reached the server, as an ISO string ("" if never)."""
+    return max(node.get("last_contact") or "", node.get("last_seen") or "")
+
+
+def is_online(node):
+    contact = last_contact(node)
+    if not contact:
+        return False
+    limit = ONLINE_SECONDS_LIVE if node.get("live_view") else ONLINE_SECONDS_HEARTBEAT
+    seen = datetime.fromisoformat(contact)
+    if seen.tzinfo is None:
+        seen = seen.replace(tzinfo=timezone.utc)
+    return (_now() - seen).total_seconds() <= limit
 
 
 def _note_board(db, node_id, board_id):
