@@ -292,7 +292,7 @@ static esp_err_t pageHandler(httpd_req_t* req) {
       ".turn{display:flex;gap:10px;justify-content:center;align-items:center;margin:12px}"
       "button{font:600 15px sans-serif;padding:10px 16px;border-radius:8px;border:0;background:#f97316;color:#fff;cursor:pointer}"
       "button:disabled{opacity:.5}#angle{min-width:110px}</style></head><body>"
-      "<img src='/stream?key=" + key + "' alt='Live view'>"
+      "<img id=video alt='Live view'>"
       "<div class=turn><button id=left>&#8634; Turn left</button><span id=angle>Turned " +
       String(camera::rotation()) + "&deg;</span><button id=right>Turn right &#8635;</button></div>"
       "<p>Turn the picture until the shelf looks right. The board keeps it, and it applies to the "
@@ -300,6 +300,7 @@ static esp_err_t pageHandler(httpd_req_t* req) {
       "<p>ShelfEye " + config->nodeId + ", local live view. Counting pauses while this page is open.</p>"
       "<script>"
       "const k='" + key + "';"
+      "document.getElementById('video').src='http://'+location.hostname+':81/stream?key='+k;"
       "async function turn(d){for(const b of document.querySelectorAll('button'))b.disabled=true;"
       "try{const r=await fetch('/rotate?key='+k+'&turn='+d);const j=await r.json();"
       "document.getElementById('angle').textContent='Turned '+j.rotate+'\\u00b0';}"
@@ -378,6 +379,9 @@ static void startLocalServer() {
   }
   prefs.end();
 
+  // Two servers: each handles one request at a time, and a video stream is a request
+  // that never ends. So the video gets its own (port 81), and the page and the
+  // Turn buttons (port 80) always answer, even while someone is watching.
   httpd_config_t cfg = HTTPD_DEFAULT_CONFIG();
   cfg.stack_size = 8192;
   cfg.lru_purge_enable = true;  // a viewer who vanished doesn't block the next one
@@ -389,11 +393,23 @@ static void startLocalServer() {
     return;
   }
   httpd_uri_t page = {.uri = "/", .method = HTTP_GET, .handler = pageHandler, .user_ctx = nullptr};
-  httpd_uri_t stream = {.uri = "/stream", .method = HTTP_GET, .handler = streamHandler, .user_ctx = nullptr};
   httpd_uri_t rotate = {.uri = "/rotate", .method = HTTP_GET, .handler = rotateHandler, .user_ctx = nullptr};
   httpd_register_uri_handler(server, &page);
-  httpd_register_uri_handler(server, &stream);
   httpd_register_uri_handler(server, &rotate);
+
+  httpd_config_t videoCfg = HTTPD_DEFAULT_CONFIG();
+  videoCfg.server_port = 81;
+  videoCfg.ctrl_port = 32769;  // each server needs its own control port
+  videoCfg.stack_size = 8192;
+  videoCfg.lru_purge_enable = true;
+  videoCfg.send_wait_timeout = 5;
+  httpd_handle_t video = nullptr;
+  if (httpd_start(&video, &videoCfg) != ESP_OK) {
+    Serial.println("Local live view: the video server couldn't start");
+    return;
+  }
+  httpd_uri_t stream = {.uri = "/stream", .method = HTTP_GET, .handler = streamHandler, .user_ctx = nullptr};
+  httpd_register_uri_handler(video, &stream);
 }
 
 void start(const Config& cfg) {
