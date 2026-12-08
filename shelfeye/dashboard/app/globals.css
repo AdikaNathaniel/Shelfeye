@@ -559,8 +559,6 @@ td.num { font-weight: 700; font-size: 15px; font-variant-numeric: tabular-nums; 
 
 /* ---------- Cameras: adding, keys, managing ---------- */
 .cameras { display: grid; gap: 14px; }
-.cameras-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
-.cameras-head p { margin: 0; }
 .add-camera { max-width: 420px; }
 .key-actions { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
 .key-panel { border-color: var(--accent); }

@@ -282,14 +282,6 @@ export default function CamerasPage() {
 
   return (
     <div className="cameras">
-      <div className="cameras-head">
-        <p className="muted small">
-          Boards add themselves: switch one on with ShelfEye on it and it appears here within a minute, with its own
-          camera ID and key, so counts from different shelves never mix.
-        </p>
-        {adding === null && <button className="btn" onClick={() => startAdding("")}><PlusIcon size={16} /> Set up by hand</button>}
-      </div>
-
       {shownKey && <KeyPanel camera={shownKey} onDone={() => setShownKey(null)} />}
       {adding !== null && <AddCameraForm nodeId={adding} onAdded={showKey} onCancel={() => setAdding(null)} />}
 
