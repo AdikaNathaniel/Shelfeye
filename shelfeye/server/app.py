@@ -16,7 +16,7 @@ from assistant import router as assistant_router
 from auth import current_user, router as auth_router
 from cameras import board_clash, camera_names, check_camera, is_online, last_contact, device_router as camera_device_router, router as cameras_router
 from db import api_doc, database
-from camera_numbers import CameraNumberPaths, numbers_for
+from camera_numbers import CameraNumberPaths, make_sure_numbered, numbers_for
 from live import router as live_router
 from picks import router as picks_router, take_pending
 from wifi import device_router as wifi_device_router, router as wifi_router, take_for_board as take_wifi
@@ -93,6 +93,10 @@ def now_iso():
 def post_heartbeat(node_id: str, heartbeat: Heartbeat, authorization: str = Header(""), x_board_id: str = Header("")):
     check_camera(node_id, authorization, x_board_id)
     db = database()
+    try:
+        make_sure_numbered(node_id, db)  # Camera 1, 2, 3, ... (camera_numbers.py)
+    except Exception:  # numbering must never block a check-in
+        log.exception("Couldn't number camera %s", node_id)
     db.nodes.update_one(
         {"_id": node_id},
         {"$set": {"last_seen": now_iso(), "live_view": heartbeat.live_view,

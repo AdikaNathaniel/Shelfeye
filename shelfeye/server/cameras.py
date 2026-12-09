@@ -25,6 +25,7 @@ Collection `cameras`: {_id: camera ID, name, key_hash, created_at, key_created_a
                        board_id (the board it belongs to, once known), auto (added itself)}
 """
 import hashlib
+import logging
 import re
 import secrets
 import time
@@ -39,6 +40,7 @@ import camera_numbers
 from auth import current_user
 from db import database
 
+log = logging.getLogger("uvicorn.error")
 router = APIRouter(prefix="/api/cameras", dependencies=[Depends(current_user)])
 device_router = APIRouter(prefix="/api/cameras")  # for the boards themselves
 
@@ -162,6 +164,17 @@ class Enrolment(BaseModel):
     node_id: str = ""      # the camera ID in its settings file, if it has one
 
 
+def _number_or_none(node_id, db):
+    """The camera's number. A problem with numbering must never stop a camera from
+    being added: it's logged, the reply has no number, and the camera is numbered
+    at its next check-in (camera_numbers.make_sure_numbered)."""
+    try:
+        return camera_numbers.ensure_number(node_id, db)
+    except Exception:
+        log.exception("Couldn't give camera %s a number yet", node_id)
+        return None
+
+
 def _id_free(db, node_id, board_id):
     """Can this board have this camera ID? Not if another board has it, or reports under it."""
     camera = db.cameras.find_one({"_id": node_id}, {"board_id": 1, "auto": 1})
@@ -189,7 +202,7 @@ def enroll(body: Enrolment, authorization: str = Header("")):
     if mine:  # this board was added before: a new key, same camera
         db.cameras.update_one({"_id": mine["_id"]}, {"$set": {"key_hash": _hash(key), "key_created_at": now}})
         return {"node_id": mine["_id"], "name": mine["name"], "key": key,
-                "number": camera_numbers.ensure_number(mine["_id"], db)}
+                "number": _number_or_none(mine["_id"], db)}
 
     tail = board_id.replace(":", "")[-4:].lower()
     wanted = body.node_id.strip().lower()
@@ -212,7 +225,7 @@ def enroll(body: Enrolment, authorization: str = Header("")):
             )
         except DuplicateKeyError:
             continue  # another board took it a moment ago
-        return {"node_id": node_id, "name": name, "key": key, "number": camera_numbers.ensure_number(node_id, db)}
+        return {"node_id": node_id, "name": name, "key": key, "number": _number_or_none(node_id, db)}
     raise HTTPException(status_code=409, detail="Couldn't find a free camera ID for this board")
 
 
@@ -263,7 +276,7 @@ def add_camera(body: NewCamera):
     key = _new_key()
     now = _now().isoformat(timespec="seconds")
     db.cameras.insert_one({"_id": node_id, "name": name, "key_hash": _hash(key), "created_at": now, "key_created_at": now})
-    return {"node_id": node_id, "name": name, "key": key, "number": camera_numbers.ensure_number(node_id, db)}
+    return {"node_id": node_id, "name": name, "key": key, "number": _number_or_none(node_id, db)}
 
 
 @router.patch("/{node_id}")
