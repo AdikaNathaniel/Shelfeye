@@ -15,6 +15,7 @@ Collections:
   camera_numbers {_id: camera ID, number, assigned_at}   (number is unique)
   counters       {_id: "camera_number", value}           the last number given out
 """
+import logging
 import re
 from datetime import datetime, timezone
 
@@ -22,6 +23,8 @@ from pymongo import DESCENDING, ReturnDocument
 from pymongo.errors import DuplicateKeyError
 
 from db import database
+
+log = logging.getLogger("uvicorn.error")
 
 # URLs that carry a camera ID, so a number can stand in for it.
 _PATH = re.compile(r"^(/api/(?:nodes|cameras|wifi)/)(\d{1,6})(/.*)?$")
@@ -62,9 +65,15 @@ def numbers_for(node_ids, db=None, order_key=None):
     """{camera ID: number} for these cameras, numbering any that have none yet,
     oldest first (order_key gives each one's sort key)."""
     db = db or database()
-    known = {row["_id"]: row["number"] for row in db.camera_numbers.find({"_id": {"$in": list(node_ids)}})}
-    for node_id in sorted((n for n in node_ids if n not in known), key=order_key or (lambda n: n)):
-        known[node_id] = ensure_number(node_id, db)
+    node_ids = [n for n in node_ids if isinstance(n, str)]
+    known = {row["_id"]: row["number"] for row in db.camera_numbers.find({"_id": {"$in": node_ids}})}
+    # Sort keys as text, so an odd value in the data (a date stored as a date, say) can't break the sort.
+    sort_key = (lambda n: tuple(str(part) for part in order_key(n))) if order_key else str
+    for node_id in sorted((n for n in node_ids if n not in known), key=sort_key):
+        try:
+            known[node_id] = ensure_number(node_id, db)
+        except Exception:  # leave this one unnumbered for now; the others still get theirs
+            log.exception("Couldn't give camera %s a number", node_id)
     return known
 
 
@@ -116,7 +125,8 @@ class CameraNumberPaths:
             if match:
                 try:
                     node_id = node_id_for(match.group(2))
-                except Exception:  # database down: let the endpoint report it
+                except Exception:  # let the endpoint answer (404) rather than fail here
+                    log.exception("Couldn't look up camera number %s", match.group(2))
                     node_id = None
                 if node_id and node_id != match.group(2):
                     path = match.group(1) + node_id + (match.group(3) or "")

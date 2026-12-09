@@ -178,11 +178,15 @@ def get_nodes():
     for node_id in added:
         rows.setdefault(node_id, {"_id": node_id})
     # Oldest first, so cameras that are numbered here for the first time keep their order.
-    numbers = numbers_for(rows, db, order_key=lambda n: (added.get(n, {}).get("created_at") or "~", n))
+    try:
+        numbers = numbers_for(rows, db, order_key=lambda n: (added.get(n, {}).get("created_at") or "~", n))
+    except Exception:  # the camera list must still load without numbers
+        log.exception("Couldn't number the cameras")
+        numbers = {}
     return [
         {
             "node_id": node_id,
-            "number": numbers[node_id],  # Camera 1, 2, 3, ...: never changes, never reused
+            "number": numbers.get(node_id),  # Camera 1, 2, 3, ...: never changes, never reused
             "name": added[node_id]["name"] if node_id in added else "",
             "added": node_id in added,
             "auto_added": bool(added.get(node_id, {}).get("auto")),  # added itself on its first start-up
@@ -198,7 +202,7 @@ def get_nodes():
             "board_clash": board_clash(row),
             "wifi_ssid": row.get("wifi_ssid") or "",  # the Wi-Fi network it's on
         }
-        for node_id, row in sorted(rows.items(), key=lambda kv: numbers[kv[0]])
+        for node_id, row in sorted(rows.items(), key=lambda kv: (numbers.get(kv[0]) or 10**9, str(kv[0])))
     ]
 
 

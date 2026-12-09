@@ -73,13 +73,16 @@ def list_wifi(user=Depends(current_user)):
     nodes = {n["_id"]: n for n in db.nodes.find()}
     updates = {u["_id"]: u for u in db.wifi_updates.find()}
     ids = set(nodes) | set(names)
-    numbers = camera_numbers.numbers_for(ids, db, order_key=lambda n: (names.get(n, {}).get("created_at") or "~", n))
+    try:
+        numbers = camera_numbers.numbers_for(ids, db, order_key=lambda n: (names.get(n, {}).get("created_at") or "~", n))
+    except Exception:  # the list must still load without numbers
+        numbers = {}
     rows = []
-    for node_id in sorted(ids, key=lambda n: numbers[n]):
+    for node_id in sorted(ids, key=lambda n: (numbers.get(n) or 10**9, str(n))):
         node = nodes.get(node_id, {"_id": node_id})
         rows.append({
             "node_id": node_id,
-            "number": numbers[node_id],
+            "number": numbers.get(node_id),
             "name": names.get(node_id, {}).get("name", "") or node_id,
             "online": is_online(node),
             "current_ssid": node.get("wifi_ssid", ""),
