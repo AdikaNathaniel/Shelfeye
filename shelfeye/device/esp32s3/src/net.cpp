@@ -19,6 +19,21 @@ void loadCustomCa() {
 }
 
 static String savedSsid, savedPassword;  // set from the dashboard; tried first
+static String deviceName;                 // shown on the Wi-Fi network, e.g. "Node-3"
+static volatile bool renameWanted = false;
+
+void setDeviceName(const String& name) {
+  if (name.isEmpty() || name == deviceName) return;
+  const bool wasSet = !deviceName.isEmpty();
+  deviceName = name;
+  if (wasSet || WiFi.status() == WL_CONNECTED) renameWanted = true;  // reconnect so the network sees it
+}
+
+bool takeRenameRequest() {
+  const bool wanted = renameWanted;
+  renameWanted = false;
+  return wanted;
+}
 
 void setSavedWifi(const String& ssid, const String& password) {
   savedSsid = ssid;
@@ -28,6 +43,11 @@ void setSavedWifi(const String& ssid, const String& password) {
 bool joinWifi(const String& ssid, const String& password, uint32_t timeoutMs, String& why) {
   WiFi.disconnect();
   delay(200);
+  if (!deviceName.isEmpty()) {
+    // The name is only sent when the Wi-Fi interface starts, so restart it with the name set.
+    WiFi.mode(WIFI_MODE_NULL);
+    WiFi.setHostname(deviceName.c_str());
+  }
   WiFi.mode(WIFI_STA);
   WiFi.setSleep(true);  // modem sleep between packets saves battery
   WiFi.setAutoReconnect(true);

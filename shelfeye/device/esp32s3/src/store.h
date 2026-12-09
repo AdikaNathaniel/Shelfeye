@@ -40,6 +40,10 @@ bool loadCamera(String& nodeId, String& key);
 void saveCamera(const String& nodeId, const String& key);
 void clearCamera();
 
+// The camera number the dashboard gave this board (Camera 1, 2, 3, ...); 0 if not known yet.
+int savedNumber();
+void saveNumber(int number);
+
 // The picture rotation chosen on the local view page (degrees clockwise). It wins
 // over ROTATE in the settings file, until that setting itself is changed.
 int savedRotation(int fromSettings);

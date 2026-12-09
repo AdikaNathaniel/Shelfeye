@@ -312,6 +312,16 @@ void setup() {
                     ssid.c_str(), cfg.wifiSsid.c_str());
     }
   }
+  {
+    // The name on the Wi-Fi network: "Node-3" once the dashboard has numbered this
+    // board, else its camera ID (as last known; a new board learns its ID a moment later).
+    String id, key;
+    const int number = store::savedNumber();
+    const String name = number > 0 ? "Node-" + String(number)
+                        : (!cfg.keyInSettings && store::loadCamera(id, key)) ? id : cfg.nodeId;
+    net::setDeviceName(name);
+    Serial.printf("Name on the Wi-Fi network: %s\n", name.c_str());
+  }
   net::connectWifi(cfg);
   if (!net::syncClock()) log("Clock not set yet (needed for HTTPS); will keep trying");
 
@@ -343,6 +353,11 @@ void setup() {
 void loop() {
   esp_task_wdt_reset();
   wifi_change::applyIfOffered(cfg);  // a new network from the Settings page (takes up to ~1 minute)
+  if (net::takeRenameRequest()) {  // the dashboard gave this board its number: show it on the Wi-Fi network
+    log("Reconnecting to Wi-Fi so the network shows this board's new name");
+    WiFi.disconnect();
+    net::connectWifi(cfg);
+  }
   esp_task_wdt_reset();
   bool online = net::ensureWifi(cfg) && (net::clockIsSet() || net::syncClock());
 

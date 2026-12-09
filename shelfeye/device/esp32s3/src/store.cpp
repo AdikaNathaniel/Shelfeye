@@ -115,7 +115,11 @@ void saveCamera(const String& nodeId, const String& key) {
 void clearCamera() {
   prefs.remove("cam_id");
   prefs.remove("cam_key");
+  prefs.remove("cam_num");  // a new camera gets a new number
 }
+
+int savedNumber() { return prefs.getInt("cam_num", 0); }
+void saveNumber(int number) { prefs.putInt("cam_num", number); }
 
 bool loadWifi(const String& fromSettings, String& ssid, String& password) {
   if (prefs.getString("wifi_env", "") != fromSettings) {  // WIFI_SSID was changed in the settings file

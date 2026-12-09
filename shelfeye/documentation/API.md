@@ -533,8 +533,9 @@ Request:
 ```
 Response:
 ```json
-{ "status": "ok", "settings": { "keep_images_days": 365 }, "count": false }
+{ "status": "ok", "settings": { "keep_images_days": 365 }, "count": false, "number": 3 }
 ```
+- `number` is the camera's number. The ShelfEye firmware uses it as its name on the Wi-Fi network, for example `Node-3`.
 - `count: true` means a pick event is waiting: count now.
 - A `wifi` object (see `/live/wait`) means a new network is waiting.
 - `401` means the key was replaced or the camera removed: enroll again.

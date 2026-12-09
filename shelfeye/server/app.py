@@ -108,6 +108,9 @@ def post_heartbeat(node_id: str, heartbeat: Heartbeat, authorization: str = Head
     # A waiting pick event goes too, for cameras that don't keep /live/wait open.
     pick = take_pending(node_id)
     reply = {"status": "ok", "settings": read_settings(db), "count": bool(pick)}
+    numbered = db.camera_numbers.find_one({"_id": node_id}, {"number": 1})
+    if numbered:
+        reply["number"] = numbered["number"]  # the board names itself "Node-<number>" on Wi-Fi
     new_wifi = take_wifi(node_id)  # for cameras that don't keep /live/wait open
     if new_wifi:
         reply["wifi"] = new_wifi

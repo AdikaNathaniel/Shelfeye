@@ -11,6 +11,11 @@ namespace net {
 // Tries the network set from the dashboard first (setSavedWifi), then the one in the settings file.
 bool connectWifi(const Config& cfg, uint32_t timeoutMs = 20000);
 void setSavedWifi(const String& ssid, const String& password);
+// The name this board shows on the Wi-Fi network (the hotspot's list of connected
+// devices), e.g. "Node-3". Takes effect at the next (re)connect.
+void setDeviceName(const String& name);
+// True once after setDeviceName changed the name while connected (the main loop then reconnects).
+bool takeRenameRequest();
 // Joins this network only. On failure `why` says what went wrong, in plain words.
 bool joinWifi(const String& ssid, const String& password, uint32_t timeoutMs, String& why);
 bool ensureWifi(const Config& cfg);    // reconnect if the connection dropped

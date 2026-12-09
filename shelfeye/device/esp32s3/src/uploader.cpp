@@ -46,6 +46,7 @@ bool enroll(Config& cfg) {
   cfg.nodeId = doc["node_id"].as<String>();
   cfg.deviceToken = doc["key"].as<String>();
   store::saveCamera(cfg.nodeId, cfg.deviceToken);
+  if ((doc["number"] | 0) > 0) store::saveNumber(doc["number"] | 0);
   Serial.printf("Added to the dashboard as camera \"%s\" (%s), with its own key\n", cfg.nodeId.c_str(),
                 doc["name"] | "");
   return true;
@@ -89,6 +90,12 @@ bool sendHeartbeat(const Config& cfg) {
     int days = doc["settings"]["keep_images_days"] | 0;
     if (days >= 1) store::setKeepImagesDays(days);
     if (doc["count"] | false) live_view::requestCount("with the check-in");
+    const int number = doc["number"] | 0;
+    if (number > 0 && number != store::savedNumber()) {
+      store::saveNumber(number);
+      Serial.printf("This board is Camera %d on the dashboard\n", number);
+      net::setDeviceName("Node-" + String(number));
+    }
     if (doc["wifi"].is<JsonObject>()) {
       wifi_change::offer(doc["wifi"]["id"] | "", doc["wifi"]["ssid"] | "", doc["wifi"]["password"] | "");
     }
