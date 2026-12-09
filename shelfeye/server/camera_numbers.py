@@ -1,0 +1,93 @@
+"""Camera numbers: Camera 1, Camera 2, Camera 3, ...
+
+Every camera keeps its camera ID (e.g. "shelf-2"): that's what its counts, photos,
+history and key are filed under, and what the board itself sends. On top of that
+each camera gets a permanent number, in the order cameras first appear, which is
+what people see on the dashboard and can use in place of the ID in any URL:
+
+    POST /api/nodes/1/pick   is the same as   POST /api/nodes/shelf-2/pick
+
+Numbers are never reused: if Camera 2 is removed, the next new camera is Camera 3,
+so an old number saved in a sensor or script can't end up pointing at a
+different shelf.
+
+Collections:
+  camera_numbers {_id: camera ID, number, assigned_at}   (number is unique)
+  counters       {_id: "camera_number", value}           the last number given out
+"""
+import re
+from datetime import datetime, timezone
+
+from pymongo import ReturnDocument
+from pymongo.errors import DuplicateKeyError
+
+from db import database
+
+# URLs that carry a camera ID, so a number can stand in for it.
+_PATH = re.compile(r"^(/api/(?:nodes|cameras|wifi)/)(\d{1,6})(/.*)?$")
+
+
+def _next_number(db):
+    counter = db.counters.find_one_and_update(
+        {"_id": "camera_number"}, {"$inc": {"value": 1}}, upsert=True, return_document=ReturnDocument.AFTER)
+    return int(counter["value"])
+
+
+def ensure_number(node_id, db=None):
+    """This camera's number, giving it the next one if it hasn't got one yet."""
+    db = db or database()
+    row = db.camera_numbers.find_one({"_id": node_id})
+    if row:
+        return row["number"]
+    number = _next_number(db)
+    try:
+        db.camera_numbers.insert_one(
+            {"_id": node_id, "number": number, "assigned_at": datetime.now(timezone.utc).isoformat(timespec="seconds")})
+    except DuplicateKeyError:  # numbered by another request a moment ago
+        return db.camera_numbers.find_one({"_id": node_id})["number"]
+    return number
+
+
+def numbers_for(node_ids, db=None, order_key=None):
+    """{camera ID: number} for these cameras, numbering any that have none yet,
+    oldest first (order_key gives each one's sort key)."""
+    db = db or database()
+    known = {row["_id"]: row["number"] for row in db.camera_numbers.find({"_id": {"$in": list(node_ids)}})}
+    for node_id in sorted((n for n in node_ids if n not in known), key=order_key or (lambda n: n)):
+        known[node_id] = ensure_number(node_id, db)
+    return known
+
+
+def forget(node_id, db=None):
+    """When a camera is removed. Its number isn't given to anyone else."""
+    (db or database()).camera_numbers.delete_one({"_id": node_id})
+
+
+def node_id_for(value, db=None):
+    """The camera ID for a camera number ("1") or an ID ("shelf-2"); None if there's no such number."""
+    if not value.isdigit():
+        return value
+    row = (db or database()).camera_numbers.find_one({"number": int(value)}, {"_id": 1})
+    return row["_id"] if row else None
+
+
+class CameraNumberPaths:
+    """ASGI middleware: turns /api/nodes/1/... into /api/nodes/shelf-2/... (and the
+    same for /api/cameras/ and /api/wifi/) before routing, so every endpoint
+    accepts a camera number. A number that isn't in use is left as it is."""
+
+    def __init__(self, app):
+        self.app = app
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] in ("http", "websocket"):
+            match = _PATH.match(scope.get("path", ""))
+            if match:
+                try:
+                    node_id = node_id_for(match.group(2))
+                except Exception:  # database down: let the endpoint report it
+                    node_id = None
+                if node_id and node_id != match.group(2):
+                    path = match.group(1) + node_id + (match.group(3) or "")
+                    scope = {**scope, "path": path, "raw_path": path.encode()}
+        await self.app(scope, receive, send)

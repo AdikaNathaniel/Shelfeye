@@ -18,6 +18,8 @@ Collections:
   events     {_id: "<reading_id>:<name>", node_id, name, previous, current, delta, captured_at}
   shelves    {_id, name, name_key, node_id, created_at}
   settings   {_id: key, value}
+  camera_numbers {_id: node_id, number, assigned_at}   Camera 1, 2, 3, ... (camera_numbers.py)
+  counters   {_id: "camera_number", value}             the last camera number given out
 """
 import os
 import threading
@@ -63,6 +65,7 @@ def _create_indexes(db):
     # each camera belongs to at most one shelf.
     # Each board belongs to at most one camera.
     db.cameras.create_index("board_id", unique=True, partialFilterExpression={"board_id": {"$type": "string"}})
+    db.camera_numbers.create_index("number", unique=True)  # Camera 1, 2, 3, ... (camera_numbers.py)
     db.shelves.create_index("name_key", unique=True)
     db.shelves.create_index("node_id", unique=True, partialFilterExpression={"node_id": {"$type": "string"}})
 

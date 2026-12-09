@@ -14,6 +14,10 @@ ShelfEye counts medicine boxes on a shelf with a camera and shows the stock on a
 
 - **[API.md](API.md)**: every server endpoint, with authentication, request and response examples, and error codes.
 
+## Cameras are numbered
+
+Each camera gets a permanent number (Camera 1, 2, 3, …) when it first joins, and the dashboard shows it. Numbers work in place of camera IDs in every endpoint (`/api/nodes/1/...`), and they're never reused.
+
 ## How a count flows
 
 ```
@@ -46,6 +50,7 @@ ShelfEye counts medicine boxes on a shelf with a camera and shows the stock on a
 | `CATALOG` | The products expected on this shelf |
 | `ROTATE` | Picture rotation: 0 / 90 / 180 / 270 |
 | `LIVE_VIEW`, `LOCAL_VIEW` | Video through the server, and on the same Wi-Fi |
+| `WIFI_SSID`, `WIFI_PASSWORD` | The board's Wi-Fi network. A network sent from **Settings → Camera Wi-Fi** is tried first, and this one stays as the fallback. |
 | `OPENAI_API_KEY`, `SHELFEYE_DEVICE_TOKEN` | Secrets: never share these |
 
 **Server:** environment variables on Render.

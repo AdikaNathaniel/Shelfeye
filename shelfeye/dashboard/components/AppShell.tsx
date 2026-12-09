@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useState } from "react";
-import { LOW_STOCK, ShelfNode, timeAgo } from "@/lib/api";
+import { LOW_STOCK, ShelfNode, cameraLabel, timeAgo } from "@/lib/api";
 import { useShelfEye } from "./DataProvider";
 import {
   ActivityIcon, BoxIcon, CameraIcon, ChatIcon, LogOutIcon, Logo, OverviewIcon, SettingsIcon, ShelfIcon, SidebarCollapseIcon,
@@ -70,16 +70,17 @@ function DeviceStatus({ nodes, connection }: { nodes: ShelfNode[] | undefined; c
     text = "No cameras yet";
   } else if (!offline.length) {
     tone = "pulse";
-    text = nodes.length === 1 ? "Camera online" : `All ${nodes.length} cameras online`;
+    text = nodes.length === 1 ? `${cameraLabel(nodes[0])} online` : `All ${nodes.length} cameras online`;
   } else if (nodes.length === 1) {
     const n = nodes[0];
-    text = "Camera offline";
+    text = `${cameraLabel(n)} offline`;
     detail = n.last_contact ? `last seen ${timeAgo(n.last_contact)}` : "never connected";
   } else {
     tone = online.length ? "wait" : "off";
-    text = online.length ? `${offline.length} of ${nodes.length} cameras offline` : "All cameras offline";
+    text = !online.length ? "All cameras offline"
+      : offline.length === 1 ? `${cameraLabel(offline[0])} offline` : `${offline.length} of ${nodes.length} cameras offline`;
   }
-  const title = nodes.map((n) => `${n.name || n.node_id}: ${n.online ? "online" : "offline"}`).join("\n");
+  const title = nodes.map((n) => `${cameraLabel(n)} (${n.name || n.node_id}): ${n.online ? "online" : "offline"}`).join("\n");
 
   return (
     <Link href="/cameras" className={`status device-status ${tone === "pulse" ? "is-online" : "is-offline"}`}

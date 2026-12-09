@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import {
-  CameraKey, LOW_STOCK, ShelfNode, addCamera, countNow, isReporting, newCameraKey, removeCamera, renameCamera, timeAgo,
+  CameraKey, LOW_STOCK, ShelfNode, addCamera, cameraLabel, countNow, isReporting, newCameraKey, removeCamera, renameCamera, timeAgo,
 } from "@/lib/api";
 import { useShelfEye, useShelfName } from "@/components/DataProvider";
 import { FormError } from "@/components/AuthFields";
@@ -148,7 +148,10 @@ function CameraCard({ node, onLive, onKey, onAdd }: {
   const low = products.filter((r) => r.count <= LOW_STOCK).length;
   const ok = isReporting(node);
   const shelf = data?.shelves.find((s) => s.node_id === node.node_id)?.name ?? "";
-  const title = node.name || shelfName(node.node_id);
+  // "Camera 1", plus its name when it has been given one (not just its ID).
+  const label = cameraLabel(node);
+  const given = node.name && node.name !== node.node_id ? node.name : shelfName(node.node_id);
+  const title = given && given !== node.node_id ? `${label} · ${given}` : label;
 
   async function run(action: () => Promise<unknown>) {
     setBusy(true);

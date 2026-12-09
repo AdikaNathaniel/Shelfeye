@@ -22,6 +22,7 @@ from datetime import datetime, timedelta, timezone
 from fastapi import APIRouter, Depends, Header, HTTPException
 from pydantic import BaseModel
 
+import camera_numbers
 import picks
 from auth import current_user
 from cameras import camera_names, check_camera, is_online
@@ -61,7 +62,7 @@ def _public(update):
 class WifiChange(BaseModel):
     ssid: str
     password: str = ""                # empty for an open network
-    node_ids: list[str] = []          # empty = every camera
+    node_ids: list[str] = []          # camera IDs or numbers; empty = every camera
 
 
 @router.get("")
@@ -71,11 +72,14 @@ def list_wifi(user=Depends(current_user)):
     names = camera_names(db)
     nodes = {n["_id"]: n for n in db.nodes.find()}
     updates = {u["_id"]: u for u in db.wifi_updates.find()}
+    ids = set(nodes) | set(names)
+    numbers = camera_numbers.numbers_for(ids, db, order_key=lambda n: (names.get(n, {}).get("created_at") or "~", n))
     rows = []
-    for node_id in sorted(set(nodes) | set(names)):
+    for node_id in sorted(ids, key=lambda n: numbers[n]):
         node = nodes.get(node_id, {"_id": node_id})
         rows.append({
             "node_id": node_id,
+            "number": numbers[node_id],
             "name": names.get(node_id, {}).get("name", "") or node_id,
             "online": is_online(node),
             "current_ssid": node.get("wifi_ssid", ""),
@@ -93,7 +97,8 @@ def change_wifi(body: WifiChange, user=Depends(current_user)):
         raise HTTPException(status_code=400, detail="Wi-Fi passwords are 8 to 63 characters (leave it empty for an open network).")
     db = database()
     known = set(db.nodes.distinct("_id")) | set(camera_names(db))
-    targets = [n.strip() for n in body.node_ids if n.strip()] or sorted(known)
+    # Camera numbers ("1") work as well as camera IDs ("shelf-2").
+    targets = [camera_numbers.node_id_for(n.strip(), db) or n.strip() for n in body.node_ids if n.strip()] or sorted(known)
     unknown = [n for n in targets if n not in known]
     if unknown:
         raise HTTPException(status_code=404, detail=f"No camera called {unknown[0]!r}")

@@ -21,6 +21,7 @@ export type StockEvent = {
 
 export type ShelfNode = {
   node_id: string;
+  number: number | null; // Camera 1, 2, 3, ...: permanent, never reused (null from an older server)
   name: string; // set when the camera was added on the Cameras page
   added: boolean; // has its own key (added itself, or by hand); false = reporting with the shared token
   auto_added: boolean; // the board added itself on its first start-up
@@ -118,6 +119,7 @@ export async function fetchDashboard(): Promise<DashboardData> {
     added_at: n.added_at ?? "",
     board_id: n.board_id ?? "",
     board_clash: n.board_clash ?? [],
+    number: n.number ?? null,
     last_seen: n.last_seen ?? "",
     last_contact: n.last_contact ?? n.last_seen ?? "",
     // An older server doesn't send `online`: fall back to the old check-in rule.
@@ -144,6 +146,7 @@ export const updateSettings = (changes: Partial<Settings>) => sendJson<Settings>
 export type WifiStatus = "pending" | "sent" | "applied" | "failed" | "no_answer";
 export type CameraWifi = {
   node_id: string;
+  number?: number;
   name: string;
   online: boolean;
   current_ssid: string; // "" until the camera reports it
@@ -274,6 +277,10 @@ export const addCamera = (name: string, nodeId = "") => postJson<CameraKey>("/ap
 export const renameCamera = (nodeId: string, name: string) => sendJson<{ name: string }>("PATCH", cameraPath(nodeId), { name });
 export const newCameraKey = (nodeId: string) => postJson<CameraKey>(`${cameraPath(nodeId)}/key`);
 export const removeCamera = (nodeId: string) => sendJson("DELETE", cameraPath(nodeId));
+/** "Camera 1", or the camera ID if the server hasn't numbered it (an older server). */
+export const cameraLabel = (c: { number?: number | null; node_id: string }) =>
+  c.number ? `Camera ${c.number}` : c.node_id;
+
 /** Sends a pick event: the camera takes a photo and counts within seconds. */
 export const countNow = (nodeId: string) =>
   postJson<PickReply>(`/api/nodes/${encodeURIComponent(nodeId)}/pick`, { source: "", note: "Count now on the dashboard" });

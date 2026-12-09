@@ -16,6 +16,7 @@ from assistant import router as assistant_router
 from auth import current_user, router as auth_router
 from cameras import board_clash, camera_names, check_camera, is_online, last_contact, device_router as camera_device_router, router as cameras_router
 from db import api_doc, database
+from camera_numbers import CameraNumberPaths, numbers_for
 from live import router as live_router
 from picks import router as picks_router, take_pending
 from wifi import device_router as wifi_device_router, router as wifi_router, take_for_board as take_wifi
@@ -62,6 +63,7 @@ class Heartbeat(BaseModel):
 
 
 app = FastAPI(title="ShelfEye")
+app.add_middleware(CameraNumberPaths)  # /api/nodes/1/... works the same as /api/nodes/<camera ID>/...
 app.include_router(auth_router)
 app.include_router(camera_device_router)  # before the dashboard's camera routes, so /enroll isn't taken for an ID
 app.include_router(cameras_router)
@@ -171,9 +173,12 @@ def get_nodes():
     rows = {row["_id"]: row for row in db.nodes.find()}
     for node_id in added:
         rows.setdefault(node_id, {"_id": node_id})
+    # Oldest first, so cameras that are numbered here for the first time keep their order.
+    numbers = numbers_for(rows, db, order_key=lambda n: (added.get(n, {}).get("created_at") or "~", n))
     return [
         {
             "node_id": node_id,
+            "number": numbers[node_id],  # Camera 1, 2, 3, ...: never changes, never reused
             "name": added[node_id]["name"] if node_id in added else "",
             "added": node_id in added,
             "auto_added": bool(added.get(node_id, {}).get("auto")),  # added itself on its first start-up
@@ -189,7 +194,7 @@ def get_nodes():
             "board_clash": board_clash(row),
             "wifi_ssid": row.get("wifi_ssid") or "",  # the Wi-Fi network it's on
         }
-        for node_id, row in sorted(rows.items())
+        for node_id, row in sorted(rows.items(), key=lambda kv: numbers[kv[0]])
     ]
 
 

@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import {
-  CameraWifi, MAX_KEEP_IMAGES_DAYS, Shelf, UnauthorizedError, WifiStatus, cancelWifi, changeWifi, createShelf,
+  CameraWifi, MAX_KEEP_IMAGES_DAYS, cameraLabel, Shelf, UnauthorizedError, WifiStatus, cancelWifi, changeWifi, createShelf,
   deleteShelf, fetchSettings, fetchWifi, knownCameras, updateAccount, updateSettings, updateShelf,
 } from "@/lib/api";
 import { useShelfEye } from "@/components/DataProvider";
@@ -26,14 +26,16 @@ function CameraSelect({ value, cameras, onChange, disabled, label }: {
   label: string;
 }) {
   const nodes = useShelfEye().data?.nodes ?? [];
-  const cameraLabel = (c: string) => {
-    const name = nodes.find((n) => n.node_id === c)?.name;
-    return name ? `${name} (${c})` : `Camera ${c}`;
+  // "Camera 1 (Front shelf)", or "Camera 1 (shelf-2)" when it has no name of its own.
+  const optionLabel = (c: string) => {
+    const node = nodes.find((n) => n.node_id === c);
+    const name = node?.name && node.name !== c ? node.name : c;
+    return node?.number ? `${cameraLabel(node)} (${name})` : name;
   };
   return (
     <select className="select" aria-label={label} value={value ?? ""} disabled={disabled} onChange={(e) => onChange(e.target.value || null)}>
       <option value="">No camera yet</option>
-      {cameras.map((c) => <option key={c} value={c}>{cameraLabel(c)}</option>)}
+      {cameras.map((c) => <option key={c} value={c}>{optionLabel(c)}</option>)}
     </select>
   );
 }
@@ -347,7 +349,7 @@ function WifiCard() {
               <li key={c.node_id}>
                 <span className={`dot ${c.online ? "" : "stale"}`} />
                 <div className="row-main">
-                  <div><strong>{c.name}</strong> · {c.current_ssid ? <>on <code>{c.current_ssid}</code></> : "network not reported yet"}</div>
+                  <div><strong>{cameraLabel(c)}</strong>{c.name !== c.node_id && <> ({c.name})</>} · {c.current_ssid ? <>on <code>{c.current_ssid}</code></> : "network not reported yet"}</div>
                   {c.update && (
                     <div className={`small ${c.update.status === "failed" ? "wifi-failed" : "muted"}`}>
                       Change to <code>{c.update.ssid}</code>: {WIFI_STATUS[c.update.status]}
@@ -379,7 +381,9 @@ function WifiCard() {
             <label htmlFor="wifi-camera">Cameras</label>
             <select id="wifi-camera" className="input" value={target} disabled={busy} onChange={(e) => setTarget(e.target.value)}>
               <option value="">All cameras</option>
-              {(cameras ?? []).map((c) => <option key={c.node_id} value={c.node_id}>{c.name}</option>)}
+              {(cameras ?? []).map((c) => (
+                <option key={c.node_id} value={c.node_id}>{cameraLabel(c)}{c.name !== c.node_id ? ` (${c.name})` : ""}</option>
+              ))}
             </select>
           </div>
           <div className="account-actions">

@@ -35,6 +35,7 @@ from pydantic import BaseModel
 from pymongo.errors import DuplicateKeyError
 
 import auth
+import camera_numbers
 from auth import current_user
 from db import database
 
@@ -187,11 +188,13 @@ def enroll(body: Enrolment, authorization: str = Header("")):
     mine = db.cameras.find_one({"board_id": board_id})
     if mine:  # this board was added before: a new key, same camera
         db.cameras.update_one({"_id": mine["_id"]}, {"$set": {"key_hash": _hash(key), "key_created_at": now}})
-        return {"node_id": mine["_id"], "name": mine["name"], "key": key}
+        return {"node_id": mine["_id"], "name": mine["name"], "key": key,
+                "number": camera_numbers.ensure_number(mine["_id"], db)}
 
     tail = board_id.replace(":", "")[-4:].lower()
     wanted = body.node_id.strip().lower()
-    wanted = wanted if ID_PATTERN.match(wanted) else ""
+    # All-digit IDs are kept for camera numbers (/api/nodes/1/... means Camera 1).
+    wanted = wanted if ID_PATTERN.match(wanted) and not wanted.isdigit() else ""
     base = wanted or f"camera-{tail}"
     candidates = [base, f"{base}-{tail}"] + [f"{base}-{tail}-{n}" for n in range(2, 50)]
     for node_id in candidates:
@@ -209,7 +212,7 @@ def enroll(body: Enrolment, authorization: str = Header("")):
             )
         except DuplicateKeyError:
             continue  # another board took it a moment ago
-        return {"node_id": node_id, "name": name, "key": key}
+        return {"node_id": node_id, "name": name, "key": key, "number": camera_numbers.ensure_number(node_id, db)}
     raise HTTPException(status_code=409, detail="Couldn't find a free camera ID for this board")
 
 
@@ -235,6 +238,8 @@ def _clean_name(name):
 
 def _suggest_id(db, name):
     base = re.sub(r"[^a-z0-9]+", "-", name.lower()).strip("-")[:30] or "camera"
+    if base.isdigit():  # all-digit IDs are kept for camera numbers
+        base = f"camera-{base}"
     taken = set(db.cameras.distinct("_id")) | set(db.nodes.distinct("_id"))
     if base not in taken:
         return base
@@ -250,14 +255,15 @@ def add_camera(body: NewCamera):
     db = database()
     name = _clean_name(body.name)
     node_id = body.node_id.strip().lower() or _suggest_id(db, name)
-    if not ID_PATTERN.match(node_id):
-        raise HTTPException(status_code=400, detail="Camera IDs use lowercase letters, numbers and dashes (up to 40)")
+    if not ID_PATTERN.match(node_id) or node_id.isdigit():
+        raise HTTPException(status_code=400, detail="Camera IDs use lowercase letters, numbers and dashes (up to 40), "
+                                                    "and can't be only digits (those are camera numbers)")
     if db.cameras.find_one({"_id": node_id}, {"_id": 1}):
         raise HTTPException(status_code=409, detail="A camera with this ID has already been added")
     key = _new_key()
     now = _now().isoformat(timespec="seconds")
     db.cameras.insert_one({"_id": node_id, "name": name, "key_hash": _hash(key), "created_at": now, "key_created_at": now})
-    return {"node_id": node_id, "name": name, "key": key}
+    return {"node_id": node_id, "name": name, "key": key, "number": camera_numbers.ensure_number(node_id, db)}
 
 
 @router.patch("/{node_id}")
@@ -293,4 +299,5 @@ def remove_camera(node_id: str):
     for collection in ("inventory", "photos", "marks", "removals"):
         db[collection].delete_many({"node_id": node_id})
     db.shelves.update_many({"node_id": node_id}, {"$set": {"node_id": None}})
+    camera_numbers.forget(node_id, db)  # the number isn't given to another camera
     return {"status": "ok"}

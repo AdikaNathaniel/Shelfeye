@@ -10,6 +10,19 @@ FastAPI also generates interactive docs from the code:
 - Swagger UI: `https://shelfeye-server.onrender.com/docs`
 - OpenAPI JSON: `https://shelfeye-server.onrender.com/openapi.json`
 
+### Camera numbers
+
+Every camera has a permanent **number** (Camera 1, Camera 2, …), given out in the order cameras first join. Wherever a URL has `{node_id}`, you can use either the camera's ID or its number:
+
+```
+POST /api/nodes/1/pick        is the same as        POST /api/nodes/shelf-2/pick
+```
+
+- Numbers never change. Restarting, re-flashing or moving a board to new Wi-Fi keeps its number.
+- Numbers are **never reused**: if Camera 2 is removed, the next new camera is Camera 3, so a number saved in a sensor or script can't end up pointing at a different shelf.
+- The camera ID stays what counts, photos and history are filed under, and what the board itself sends.
+- Camera IDs can't be only digits, because those are kept for numbers.
+
 ---
 
 ## Contents
@@ -155,6 +168,7 @@ Every camera and its status.
 [
   {
     "node_id": "shelf-2",
+    "number": 1,
     "name": "shelf-2",
     "added": true,
     "auto_added": true,
@@ -167,13 +181,15 @@ Every camera and its status.
     "local_ip": "192.168.43.100",
     "local_view_url": "http://192.168.43.100/?key=...",
     "board_id": "D8:85:AC:DF:A7:80",
-    "board_clash": []
+    "board_clash": [],
+    "wifi_ssid": "gogoplus"
   }
 ]
 ```
 
 | Field | Meaning |
 |---|---|
+| `number` | Its camera number (Camera 1, 2, 3, …). Permanent and never reused. The list is sorted by it. |
 | `added` | The camera has its own key. `false` means it still uses the shared token (older firmware). |
 | `auto_added` | The board added itself when it first started up. |
 | `last_seen` | Time of its last check-in or reading. `""` if it has never reported. |
@@ -181,6 +197,7 @@ Every camera and its status.
 | `online` | **On and connected now.** A board with live view counts as offline after 90 s of silence; one without live view after 7 minutes. The server works this out, so the viewer's clock doesn't matter. |
 | `last_pick` | The latest pick event sent to it, or `null`. |
 | `local_view_url` | Its fast video page, which only works on the same Wi-Fi network. |
+| `wifi_ssid` | The Wi-Fi network the board is on, as it last reported |
 | `board_clash` | Two MAC addresses if two boards reported under this camera ID in the last 2 hours. Their counts mix. |
 
 ---
@@ -200,8 +217,8 @@ All need **Login**. Boards normally add themselves (see [`/api/cameras/enroll`](
 ```json
 { "name": "Front shelf", "node_id": "" }
 ```
-Leave `node_id` empty to have one made from the name (for example `front-shelf`). Camera IDs use lowercase letters, numbers and dashes, up to 40 characters.
-Returns `{"node_id": "front-shelf", "name": "Front shelf", "key": "sek_..."}`. **The key is shown only in this reply.**
+Leave `node_id` empty to have one made from the name (for example `front-shelf`). Camera IDs use lowercase letters, numbers and dashes, up to 40 characters, and can't be only digits.
+Returns `{"node_id": "front-shelf", "name": "Front shelf", "key": "sek_...", "number": 2}`. **The key is shown only in this reply.**
 Errors: `400` (bad name or ID); `409` (that ID has already been added).
 
 ### PATCH `/api/cameras/{node_id}`
@@ -320,14 +337,14 @@ Errors: `401` (no token, or the wrong token); `404` (no camera with that ID).
 
 **Examples**
 ```bash
-curl -X POST https://shelfeye-server.onrender.com/api/nodes/shelf-2/pick \
+curl -X POST https://shelfeye-server.onrender.com/api/nodes/1/pick \
   -H "Authorization: Bearer $SHELFEYE_DEVICE_TOKEN" \
   -H "Content-Type: application/json" \
   -d '{"source": "weight-sensor"}'
 ```
 ```js
 // JavaScript (Node, a server, or an app that can keep the token secret)
-await fetch("https://shelfeye-server.onrender.com/api/nodes/shelf-2/pick", {
+await fetch("https://shelfeye-server.onrender.com/api/nodes/1/pick", {   // Camera 1
   method: "POST",
   headers: { Authorization: `Bearer ${process.env.SHELFEYE_DEVICE_TOKEN}`, "Content-Type": "application/json" },
   body: JSON.stringify({ source: "till" }),
@@ -336,7 +353,7 @@ await fetch("https://shelfeye-server.onrender.com/api/nodes/shelf-2/pick", {
 ```cpp
 // From another ESP32 (a sensor board)
 HTTPClient http;
-http.begin("https://shelfeye-server.onrender.com/api/nodes/shelf-2/pick");
+http.begin("https://shelfeye-server.onrender.com/api/nodes/1/pick");  // Camera 1
 http.addHeader("Authorization", "Bearer " + deviceToken);
 http.addHeader("Content-Type", "application/json");
 http.POST("{\"source\":\"weight-sensor\"}");
@@ -365,10 +382,12 @@ The board can't be reached from the internet, so it comes to the server instead.
 
 `/live/wait` reply:
 ```json
-{ "watching": false, "count": true, "pick": { "id": "...", "source": "weight-sensor" } }
+{ "watching": false, "count": true, "pick": { "id": "...", "source": "weight-sensor" },
+  "wifi": { "id": "...", "ssid": "Pharmacy-WiFi", "password": "..." } }
 ```
 - `watching: true` → start streaming.
 - `count: true` → a pick event: count now.
+- `wifi` (only when there is one) → a new network to switch to (see [Camera Wi-Fi](#12-camera-wi-fi)).
 
 **Notes:**
 - The first frame can take up to 2 minutes if the board is in the middle of a count. The stream ends if no frame arrives in that time, or if frames stop for 15 s.
@@ -413,6 +432,7 @@ All of these are **Device** endpoints. The board firmware already calls them; yo
 | POST | `/api/nodes/{node_id}/readings` | After each count |
 | POST | `/api/nodes/{node_id}/readings/{reading_id}/photo` | After each count: the counted photo |
 | GET / WS / POST | `/api/nodes/{node_id}/live/...` | Always waiting / streaming (see [Live view](#9-live-view)) |
+| POST | `/api/nodes/{node_id}/wifi/result` | After trying a new network from the Settings page (see [Camera Wi-Fi](#12-camera-wi-fi)) |
 
 ### POST `/api/cameras/enroll`
 **Auth:** the shared device token only.
@@ -422,23 +442,26 @@ All of these are **Device** endpoints. The board firmware already calls them; yo
 - `board_id` is the board's MAC address, and is required.
 - `node_id` is optional: the ID the board would like.
 
-Reply: `{"node_id": "shelf-2", "name": "shelf-2", "key": "sek_..."}`.
+Reply: `{"node_id": "shelf-2", "name": "shelf-2", "key": "sek_...", "number": 1}`.
 
 How the ID is chosen:
-- A board that enrolled before gets a new key for **the same** camera.
+- A board that enrolled before gets a new key for **the same** camera, and keeps its number.
+- A new board gets the next camera number.
+- A requested ID that's only digits is ignored, because those are kept for camera numbers.
 - If another board already uses the ID it asked for, it gets a different one (for example `shelf-2-a780`). Two boards never share an ID.
 
 The board keeps the key in its own memory (NVS), so the key survives re-flashing.
 
 ### POST `/api/nodes/{node_id}/heartbeat`
 ```json
-{ "live_view": true, "local_ip": "192.168.43.100", "local_view_key": "..." }
+{ "live_view": true, "local_ip": "192.168.43.100", "local_view_key": "...", "wifi_ssid": "gogoplus" }
 ```
 Reply:
 ```json
 { "status": "ok", "settings": { "keep_images_days": 365 }, "count": false }
 ```
-`count: true` means a pick event was waiting: count now. A `401` reply tells a self-enrolled board to enroll again.
+- `count: true` means a pick event was waiting: count now.
+- A `wifi` object appears when a new network is waiting, the same as in `/live/wait`. A `401` reply tells a self-enrolled board to enroll again.
 
 ### POST `/api/nodes/{node_id}/readings`
 A full snapshot of the shelf after a count. Every product the camera sees is listed, so products left out are removed from the inventory.
@@ -479,6 +502,7 @@ Moves cameras to a different Wi-Fi network from the dashboard's Settings page.
 ```json
 { "ssid": "Pharmacy-WiFi", "password": "8-to-63-chars", "node_ids": [] }
 ```
+- `node_ids` takes camera IDs or numbers, for example `["1", "3"]`.
 - Leave `node_ids` empty to send the network to **every** camera.
 - Leave `password` empty for an open network.
 
@@ -487,7 +511,7 @@ Errors: `400` (name missing or over 32 characters; password not 8–63 character
 
 ### GET `/api/wifi`
 ```json
-[ { "node_id": "shelf-2", "name": "shelf-2", "online": true, "current_ssid": "gogoplus",
+[ { "node_id": "shelf-2", "number": 1, "name": "shelf-2", "online": true, "current_ssid": "gogoplus",
     "update": { "id": "...", "ssid": "Pharmacy-WiFi", "status": "applied", "error": "",
                 "requested_at": "...", "requested_by": "Ama", "finished_at": "..." } } ]
 ```
