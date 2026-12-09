@@ -30,6 +30,12 @@ log = logging.getLogger("uvicorn.error")
 _PATH = re.compile(r"^(/api/(?:nodes|cameras|wifi)/)(\d{1,6})(/.*)?$")
 
 
+def _db(db):
+    # Not `db or database()`: a real pymongo Database refuses to be used as
+    # true/false (it raises NotImplementedError), so compare with None.
+    return database() if db is None else db
+
+
 def _next_number(db):
     """The next unused number. The counter is first raised to the highest number
     already given out, so it can never hand out a taken one, even if it was lost
@@ -44,7 +50,7 @@ def _next_number(db):
 
 def ensure_number(node_id, db=None):
     """This camera's number, giving it the next one if it hasn't got one yet."""
-    db = db or database()
+    db = _db(db)
     for _ in range(10):
         row = db.camera_numbers.find_one({"_id": node_id})
         if row:
@@ -64,7 +70,7 @@ def ensure_number(node_id, db=None):
 def numbers_for(node_ids, db=None, order_key=None):
     """{camera ID: number} for these cameras, numbering any that have none yet,
     oldest first (order_key gives each one's sort key)."""
-    db = db or database()
+    db = _db(db)
     node_ids = [n for n in node_ids if isinstance(n, str)]
     known = {row["_id"]: row["number"] for row in db.camera_numbers.find({"_id": {"$in": node_ids}})}
     # Sort keys as text, so an odd value in the data (a date stored as a date, say) can't break the sort.
@@ -79,14 +85,14 @@ def numbers_for(node_ids, db=None, order_key=None):
 
 def forget(node_id, db=None):
     """When a camera is removed. Its number isn't given to anyone else."""
-    (db or database()).camera_numbers.delete_one({"_id": node_id})
+    _db(db).camera_numbers.delete_one({"_id": node_id})
 
 
 def number_everyone(db=None):
     """Numbers every camera that hasn't got one yet, oldest first. Cameras from before
     numbering existed only get theirs when something asks, so this runs whenever a
     number is looked up and not found."""
-    db = db or database()
+    db = _db(db)
     added = {c["_id"]: c.get("created_at") or "~" for c in db.cameras.find({}, {"created_at": 1})}
     ids = set(added) | set(db.nodes.distinct("_id"))
     numbers_for(ids, db, order_key=lambda n: (added.get(n, "~"), n))
@@ -94,7 +100,7 @@ def number_everyone(db=None):
 
 def make_sure_numbered(node_id, db=None):
     """At a camera's check-in: numbers it (and any older camera without one) if it has no number yet."""
-    db = db or database()
+    db = _db(db)
     if not db.camera_numbers.find_one({"_id": node_id}, {"_id": 1}):
         number_everyone(db)
 
@@ -103,7 +109,7 @@ def node_id_for(value, db=None):
     """The camera ID for a camera number ("1") or an ID ("shelf-2"); None if there's no such number."""
     if not value.isdigit():
         return value
-    db = db or database()
+    db = _db(db)
     row = db.camera_numbers.find_one({"number": int(value)}, {"_id": 1})
     if not row:
         number_everyone(db)  # e.g. Camera 1 before anyone opened the dashboard since numbering began
