@@ -2,8 +2,8 @@
 
 import { useEffect, useState } from "react";
 import {
-  MAX_KEEP_IMAGES_DAYS, Shelf, UnauthorizedError, createShelf, deleteShelf, fetchSettings, knownCameras,
-  updateAccount, updateSettings, updateShelf,
+  CameraWifi, MAX_KEEP_IMAGES_DAYS, Shelf, UnauthorizedError, WifiStatus, cancelWifi, changeWifi, createShelf,
+  deleteShelf, fetchSettings, fetchWifi, knownCameras, updateAccount, updateSettings, updateShelf,
 } from "@/lib/api";
 import { useShelfEye } from "@/components/DataProvider";
 import { FormError, PasswordInput } from "@/components/AuthFields";
@@ -268,6 +268,137 @@ function PhotoStorageCard() {
   );
 }
 
+const WIFI_STATUS: Record<WifiStatus, string> = {
+  pending: "Waiting for the camera to come online",
+  sent: "Sent, the camera is trying it (up to a minute)…",
+  applied: "Connected",
+  failed: "Couldn't connect, so it went back to its previous network",
+  no_answer: "Sent, but the camera hasn't answered. Check it's on.",
+};
+
+function WifiCard() {
+  const [cameras, setCameras] = useState<CameraWifi[] | null>(null);
+  const [ssid, setSsid] = useState("");
+  const [password, setPassword] = useState("");
+  const [target, setTarget] = useState(""); // "" = every camera
+  const [error, setError] = useState("");
+  const [notice, setNotice] = useState("");
+  const [busy, setBusy] = useState(false);
+
+  // Kept fresh while the page is open, so "trying it" turns into "Connected" by itself.
+  useEffect(() => {
+    let stopped = false;
+    const load = () => fetchWifi().then((rows) => !stopped && setCameras(rows)).catch(() => {});
+    load();
+    const timer = setInterval(load, 5000);
+    return () => {
+      stopped = true;
+      clearInterval(timer);
+    };
+  }, []);
+
+  async function send(e: React.FormEvent) {
+    e.preventDefault();
+    if (!ssid.trim()) return setError("Enter the Wi-Fi name.");
+    if (password && (password.length < 8 || password.length > 63)) {
+      return setError("Wi-Fi passwords are 8 to 63 characters. Leave it empty for an open network.");
+    }
+    setBusy(true);
+    setError("");
+    setNotice("");
+    try {
+      const sent = await changeWifi(ssid.trim(), password, target ? [target] : []);
+      setPassword("");
+      setNotice(`Sent to ${sent.node_ids.length === 1 ? sent.node_ids[0] : `${sent.node_ids.length} cameras`}. ` +
+        "Each camera tries the new network and only keeps it if it can reach ShelfEye from there.");
+      setCameras(await fetchWifi());
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Something went wrong. Please try again.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function cancel(nodeId: string) {
+    try {
+      await cancelWifi(nodeId);
+      setCameras(await fetchWifi());
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Something went wrong. Please try again.");
+    }
+  }
+
+  return (
+    <section className="card">
+      <div className="card-head">
+        <div>
+          <h2>Camera Wi-Fi</h2>
+          <p>Move the cameras to a different Wi-Fi network. If the new one doesn&apos;t work, they stay on the old one.</p>
+        </div>
+      </div>
+      <div className="card-body">
+        {cameras === null ? (
+          <p className="small muted">Loading cameras…</p>
+        ) : !cameras.length ? (
+          <p className="small muted">No cameras yet.</p>
+        ) : (
+          <ul className="wifi-list">
+            {cameras.map((c) => (
+              <li key={c.node_id}>
+                <span className={`dot ${c.online ? "" : "stale"}`} />
+                <div className="row-main">
+                  <div><strong>{c.name}</strong> · {c.current_ssid ? <>on <code>{c.current_ssid}</code></> : "network not reported yet"}</div>
+                  {c.update && (
+                    <div className={`small ${c.update.status === "failed" ? "wifi-failed" : "muted"}`}>
+                      Change to <code>{c.update.ssid}</code>: {WIFI_STATUS[c.update.status]}
+                      {c.update.status === "failed" && c.update.error && <> ({c.update.error})</>}
+                      {c.update.status === "pending" && (
+                        <button className="btn btn-ghost btn-small" onClick={() => cancel(c.node_id)}>Cancel</button>
+                      )}
+                    </div>
+                  )}
+                </div>
+              </li>
+            ))}
+          </ul>
+        )}
+
+        <form className="wifi-form" onSubmit={send}>
+          <FormError message={error} />
+          <div className="field">
+            <label htmlFor="wifi-ssid">New Wi-Fi name</label>
+            <input id="wifi-ssid" className="input" value={ssid} maxLength={32} autoComplete="off" disabled={busy}
+                   placeholder="e.g. Pharmacy-WiFi" onChange={(e) => setSsid(e.target.value)} />
+          </div>
+          <div className="field">
+            <label htmlFor="wifi-password">Password</label>
+            <PasswordInput id="wifi-password" value={password} onChange={setPassword} autoComplete="new-password" />
+            <span className="field-hint">Leave empty for an open network. It&apos;s deleted from ShelfEye once the camera has it.</span>
+          </div>
+          <div className="field">
+            <label htmlFor="wifi-camera">Cameras</label>
+            <select id="wifi-camera" className="input" value={target} disabled={busy} onChange={(e) => setTarget(e.target.value)}>
+              <option value="">All cameras</option>
+              {(cameras ?? []).map((c) => <option key={c.node_id} value={c.node_id}>{c.name}</option>)}
+            </select>
+          </div>
+          <div className="account-actions">
+            <button className="btn btn-primary" type="submit" disabled={busy || !cameras?.length}>
+              {busy ? "Sending…" : "Send to cameras"}
+            </button>
+          </div>
+          {notice && <p className="small muted">{notice}</p>}
+          <p className="small muted">
+            The network in each board&apos;s settings file stays as a backup, so if the new network goes away the
+            camera rejoins that one by itself. The camera and this computer may end up on different networks, so the
+            &quot;Fast local view&quot; only works from the camera&apos;s new network.
+          </p>
+        </form>
+      </div>
+    </section>
+  );
+}
+
 function AccountCard() {
   const { user, signOut, setUser } = useShelfEye();
   const [editing, setEditing] = useState(false);
@@ -370,6 +501,7 @@ export default function SettingsPage() {
     <div className="settings">
       <ShelvesCard />
       <PhotoStorageCard />
+      <WifiCard />
       <AccountCard />
     </div>
   );

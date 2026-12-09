@@ -67,6 +67,8 @@ bool loadConfig(Config& cfg, String& error) {
   cfg.captureIntervalSeconds = get("CAPTURE_INTERVAL_SECONDS", "180").toInt();
   cfg.changeThreshold = get("CHANGE_THRESHOLD", "0.01").toFloat();
   cfg.recheckMinutes = get("RECHECK_MINUTES", "30").toInt();
+  const String mode = get("COUNT_MODE", "auto");
+  cfg.countOnPickOnly = mode.equalsIgnoreCase("pick");
   cfg.keepImagesDays = get("KEEP_IMAGES_DAYS", "365").toInt();
   cfg.deepSleep = isOn(get("DEEP_SLEEP", "off"));
   // Live view needs the device awake, so deep sleep turns it off.
@@ -105,5 +107,6 @@ bool loadConfig(Config& cfg, String& error) {
   if (cfg.wifiSsid.isEmpty()) error = "WIFI_SSID is not set in .env";
   else if (cfg.openaiApiKey.isEmpty()) error = "OPENAI_API_KEY is not set in .env";
   else if (cfg.captureIntervalSeconds < 10) error = "CAPTURE_INTERVAL_SECONDS must be at least 10";
+  else if (!mode.equalsIgnoreCase("pick") && !mode.equalsIgnoreCase("auto")) error = "COUNT_MODE must be auto or pick";
   return error.isEmpty();
 }

@@ -8,7 +8,11 @@
 
 namespace net {
 
+// Tries the network set from the dashboard first (setSavedWifi), then the one in the settings file.
 bool connectWifi(const Config& cfg, uint32_t timeoutMs = 20000);
+void setSavedWifi(const String& ssid, const String& password);
+// Joins this network only. On failure `why` says what went wrong, in plain words.
+bool joinWifi(const String& ssid, const String& password, uint32_t timeoutMs, String& why);
 bool ensureWifi(const Config& cfg);    // reconnect if the connection dropped
 bool syncClock(uint32_t timeoutMs = 15000);
 bool clockIsSet();

@@ -28,4 +28,10 @@ void holdOff(bool on);
 // For the heartbeat: the local view's link key ("" if local view is off).
 String localKey();
 
+// Pick events: the server says someone took something, so count now. The remote
+// task hears them on its open /live/wait request, the heartbeat as a fallback.
+void requestCount(const char* from);
+bool countRequested();   // one is waiting
+bool takeCountRequest(); // true once per request, and clears it
+
 }  // namespace live_view

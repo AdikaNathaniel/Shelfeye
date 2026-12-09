@@ -45,6 +45,12 @@ void clearCamera();
 int savedRotation(int fromSettings);
 void saveRotation(int degrees);
 
+// The Wi-Fi network set from the dashboard's Settings page. It's tried before the
+// one in the settings file, which stays as the fallback. Changing WIFI_SSID in the
+// settings file (and uploading it) forgets it, so the file wins when it's changed.
+bool loadWifi(const String& fromSettings, String& ssid, String& password);
+void saveWifi(const String& ssid, const String& password);
+
 bool saveFingerprint(const uint8_t* fp);
 bool loadFingerprint(uint8_t* fp);
 

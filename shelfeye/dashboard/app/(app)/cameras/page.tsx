@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import {
-  CameraKey, LOW_STOCK, ShelfNode, addCamera, isReporting, newCameraKey, removeCamera, renameCamera, timeAgo,
+  CameraKey, LOW_STOCK, ShelfNode, addCamera, countNow, isReporting, newCameraKey, removeCamera, renameCamera, timeAgo,
 } from "@/lib/api";
 import { useShelfEye, useShelfName } from "@/components/DataProvider";
 import { FormError } from "@/components/AuthFields";
@@ -128,6 +128,20 @@ function CameraCard({ node, onLive, onKey, onAdd }: {
   const [confirm, setConfirm] = useState<"" | "key" | "remove">("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const [countNote, setCountNote] = useState("");
+  const [counting, setCounting] = useState(false);
+
+  async function askToCount() {
+    setCounting(true);
+    setError("");
+    try {
+      setCountNote((await countNow(node.node_id)).message);
+    } catch (err) {
+      setError(errorText(err));
+    } finally {
+      setCounting(false);
+    }
+  }
 
   const isNew = node.auto_added && !!node.added_at && Date.now() - new Date(node.added_at).getTime() < 24 * 3600 * 1000;
   const products = (data?.inventory ?? []).filter((r) => r.node_id === node.node_id);
@@ -203,6 +217,16 @@ function CameraCard({ node, onLive, onKey, onAdd }: {
         </p>
       )}
       <FormError message={error} />
+
+      <div className="camera-count">
+        <button className="btn btn-soft" disabled={counting} onClick={askToCount}
+                title="Sends a pick event: the camera takes a photo and counts straight away">
+          {counting ? "Sending…" : "Count now"}
+        </button>
+        <span className="small muted">
+          {countNote || (node.last_pick ? `Last pick event ${timeAgo(node.last_pick.at)} (${node.last_pick.source})` : "")}
+        </span>
+      </div>
 
       <div className="camera-stats">
         <div className="camera-stat"><div>Products</div><div>{products.length}</div></div>

@@ -5,6 +5,10 @@
 // fingerprint with the last counted photo. When the shelf changed (or a recount
 // is due), it takes a second photo SETTLE_SECONDS later and counts it only if the
 // shelf has settled, so a hand reaching in isn't counted.
+//
+// A pick event (POST /api/nodes/<id>/pick on the server, or "Count now" on the
+// dashboard) starts a count straight away, whatever the photo shows. With
+// COUNT_MODE=pick those, plus one count at start-up, are the only counts.
 #include <Arduino.h>
 #include <ArduinoJson.h>
 #include <WiFi.h>
@@ -20,6 +24,7 @@
 #include "store.h"
 #include "uploader.h"
 #include "vision.h"
+#include "wifi_change.h"
 
 static const uint32_t SETTLE_SECONDS = 10;      // gap between the photo showing a change and the one confirming it
 static const uint32_t HEARTBEAT_SECONDS = 300;
@@ -205,7 +210,9 @@ static void deleteOldImages() {
   for (const String& name : old) storage::removeTree(String(IMAGES_DIR) + "/" + name);
 }
 
-static void countIfNeeded() {
+// `picked`: a pick event asked for this count, so count even if the photo looks the same.
+static void countIfNeeded(bool picked) {
+  if (cfg.countOnPickOnly && !picked && haveLastAnalyzed) return;  // waiting for a pick event
   if (!takePhoto(current)) {
     retrySoon = true;  // live view has the camera, or the photo failed
     return;
@@ -214,7 +221,9 @@ static void countIfNeeded() {
   String reason;
   float diff = 0;
   time_t now = time(nullptr);
-  if (!haveLastAnalyzed) {
+  if (picked) {
+    reason = "pick event";
+  } else if (!haveLastAnalyzed) {
     reason = "first photo since start-up";
   } else if ((diff = imaging::changedFraction(current, lastAnalyzed)) > cfg.changeThreshold) {
     reason = String("shelf changed (") + String(diff * 100, 1) + "% of the image)";
@@ -222,6 +231,7 @@ static void countIfNeeded() {
     reason = String(cfg.recheckMinutes) + "-minute recount";
   }
   if (reason.isEmpty()) {
+    if (live_view::countRequested()) return;  // a pick event came in meanwhile: the loop counts it next
     log("Shelf checked: no change (%.1f%% of the image differs), next photo in %u s", diff * 100,
         cfg.captureIntervalSeconds);
     return;
@@ -294,6 +304,14 @@ void setup() {
 
   if (!camera::begin(cfg.frameSize, cfg.jpegQuality)) fail("camera didn't start");
   camera::setRotation(store::savedRotation(cfg.rotate));  // as last set on the local view page, else ROTATE
+  {
+    String ssid, password;  // a network set from the dashboard's Settings page, tried first
+    if (store::loadWifi(cfg.wifiSsid, ssid, password)) {
+      net::setSavedWifi(ssid, password);
+      Serial.printf("Wi-Fi: using %s, set from the dashboard (%s from the settings file is the fallback)\n",
+                    ssid.c_str(), cfg.wifiSsid.c_str());
+    }
+  }
   net::connectWifi(cfg);
   if (!net::syncClock()) log("Clock not set yet (needed for HTTPS); will keep trying");
 
@@ -313,11 +331,18 @@ void setup() {
 
   watchdogInit();
   live_view::start(cfg);  // remote and/or local live view, as configured
-  log("ShelfEye %s ready: photo every %u s, %s", cfg.nodeId.c_str(), cfg.captureIntervalSeconds,
-      cfg.deepSleep ? "deep sleep between photos" : "staying awake");
+  if (cfg.countOnPickOnly) {
+    log("ShelfEye %s ready: counting on pick events only (COUNT_MODE=pick)%s", cfg.nodeId.c_str(),
+        cfg.liveView ? "" : "; pick events arrive with the 5-minute check-in, as live view is off");
+  } else {
+    log("ShelfEye %s ready: photo every %u s, and on pick events, %s", cfg.nodeId.c_str(), cfg.captureIntervalSeconds,
+        cfg.deepSleep ? "deep sleep between photos" : "staying awake");
+  }
 }
 
 void loop() {
+  esp_task_wdt_reset();
+  wifi_change::applyIfOffered(cfg);  // a new network from the Settings page (takes up to ~1 minute)
   esp_task_wdt_reset();
   bool online = net::ensureWifi(cfg) && (net::clockIsSet() || net::syncClock());
 
@@ -339,7 +364,11 @@ void loop() {
   }
   esp_task_wdt_reset();
 
-  if (net::clockIsSet()) countIfNeeded();  // readings need a real timestamp
+  if (net::clockIsSet()) {  // readings need a real timestamp
+    const bool picked = live_view::takeCountRequest();
+    countIfNeeded(picked);
+    if (picked && retrySoon) live_view::requestCount("again, the last try didn't count");  // keep it until it counts
+  }
   esp_task_wdt_reset();
 
   if (online) uploader::flushOutbox(cfg);
@@ -353,11 +382,16 @@ void loop() {
     esp_sleep_enable_timer_wakeup((uint64_t)cfg.captureIntervalSeconds * 1000000ULL);
     esp_deep_sleep_start();  // wakes up in setup()
   }
-  // Wait for the next photo, feeding the watchdog while we do.
+  // Wait for the next photo, feeding the watchdog while we do. A pick event ends
+  // the wait at once (unless the last try just failed: then give it RETRY_SECONDS).
   const uint32_t wait = retrySoon ? min(RETRY_SECONDS, cfg.captureIntervalSeconds) : cfg.captureIntervalSeconds;
+  const bool retrying = retrySoon;
   retrySoon = false;
-  for (uint32_t waited = 0; waited < wait; waited += 10) {
-    delay(min<uint32_t>(10, wait - waited) * 1000);
+  const uint32_t started = millis();
+  while (millis() - started < wait * 1000UL) {
+    if (!retrying && live_view::countRequested()) break;
+    if (wifi_change::isOffered()) break;
+    delay(250);
     esp_task_wdt_reset();
   }
 }

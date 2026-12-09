@@ -28,6 +28,7 @@ export type ShelfNode = {
   last_seen: string; // "" until its first check-in
   last_contact: string; // latest time it reached the server at all ("" if never)
   online: boolean; // on and connected right now (the server decides, within about a minute)
+  last_pick?: PickEvent | null; // the latest pick event sent to it
   live_view: boolean; // the camera relays a live view through the server
   // The camera's own video page (ESP32), reachable only from its Wi-Fi network.
   // Missing or "" for cameras without one.
@@ -36,6 +37,10 @@ export type ShelfNode = {
   board_id: string; // the board's MAC address, as last reported
   board_clash: string[]; // two boards reported under this camera ID recently
 };
+
+/** "Someone took something, count now", sent to a camera (server picks.py). */
+export type PickEvent = { id: string; at: string; source: string; note: string };
+export type PickReply = { status: string; pick_id: string; camera_online: boolean; message: string };
 
 /** A camera's ID and its own key; the key is only shown when it's made. */
 export type CameraKey = { node_id: string; name?: string; key: string };
@@ -134,6 +139,24 @@ export type Settings = {
 export const MAX_KEEP_IMAGES_DAYS = 3650; // matches server/settings.py
 export const fetchSettings = () => getJson<Settings>("/api/settings");
 export const updateSettings = (changes: Partial<Settings>) => sendJson<Settings>("PATCH", "/api/settings", changes);
+
+/** A camera's Wi-Fi: the network it's on, and the latest change sent to it (server wifi.py). */
+export type WifiStatus = "pending" | "sent" | "applied" | "failed" | "no_answer";
+export type CameraWifi = {
+  node_id: string;
+  name: string;
+  online: boolean;
+  current_ssid: string; // "" until the camera reports it
+  update: {
+    id: string; ssid: string; status: WifiStatus; error: string;
+    requested_at: string; requested_by: string; finished_at: string;
+  } | null;
+};
+export const fetchWifi = () => getJson<CameraWifi[]>("/api/wifi");
+/** `nodeIds` empty = every camera. */
+export const changeWifi = (ssid: string, password: string, nodeIds: string[]) =>
+  postJson<{ status: string; node_ids: string[] }>("/api/wifi", { ssid, password, node_ids: nodeIds });
+export const cancelWifi = (nodeId: string) => sendJson("DELETE", `/api/wifi/${encodeURIComponent(nodeId)}`);
 
 /** The shelf name for a camera, or the camera ID when no shelf is assigned to it. */
 /** What to call a camera: its shelf's name, else the name it was added under, else its ID. */
@@ -251,6 +274,9 @@ export const addCamera = (name: string, nodeId = "") => postJson<CameraKey>("/ap
 export const renameCamera = (nodeId: string, name: string) => sendJson<{ name: string }>("PATCH", cameraPath(nodeId), { name });
 export const newCameraKey = (nodeId: string) => postJson<CameraKey>(`${cameraPath(nodeId)}/key`);
 export const removeCamera = (nodeId: string) => sendJson("DELETE", cameraPath(nodeId));
+/** Sends a pick event: the camera takes a photo and counts within seconds. */
+export const countNow = (nodeId: string) =>
+  postJson<PickReply>(`/api/nodes/${encodeURIComponent(nodeId)}/pick`, { source: "", note: "Count now on the dashboard" });
 
 export type StockLevel = "ok" | "low" | "out";
 

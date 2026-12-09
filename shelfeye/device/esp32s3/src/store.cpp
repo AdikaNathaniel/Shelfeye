@@ -117,6 +117,22 @@ void clearCamera() {
   prefs.remove("cam_key");
 }
 
+bool loadWifi(const String& fromSettings, String& ssid, String& password) {
+  if (prefs.getString("wifi_env", "") != fromSettings) {  // WIFI_SSID was changed in the settings file
+    prefs.putString("wifi_env", fromSettings);
+    prefs.remove("wifi_ssid");
+    prefs.remove("wifi_pass");
+  }
+  ssid = prefs.getString("wifi_ssid", "");
+  password = prefs.getString("wifi_pass", "");
+  return !ssid.isEmpty();
+}
+
+void saveWifi(const String& ssid, const String& password) {
+  prefs.putString("wifi_ssid", ssid);
+  prefs.putString("wifi_pass", password);
+}
+
 bool saveFingerprint(const uint8_t* fp) { return storage::writeBytes(FINGERPRINT_PATH, fp, imaging::FP_SIZE); }
 bool loadFingerprint(uint8_t* fp) { return storage::readBytes(FINGERPRINT_PATH, fp, imaging::FP_SIZE); }
 

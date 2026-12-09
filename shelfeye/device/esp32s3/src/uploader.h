@@ -16,6 +16,9 @@ int lastHeartbeatStatus();
 // On success, `cfg` uses them. Needs the shared device token.
 bool enroll(Config& cfg);
 
+// Tells the server how switching to a network from the Settings page went.
+bool reportWifi(const Config& cfg, const String& id, bool ok, const String& ssid, const String& error);
+
 // Sends queued readings, oldest first. Anything unsent stays queued for next time.
 void flushOutbox(const Config& cfg);
 

@@ -1,5 +1,7 @@
 #include "live_view.h"
 
+#include <atomic>
+
 #include <ArduinoJson.h>
 #include <Preferences.h>
 #include <WiFi.h>
@@ -8,6 +10,7 @@
 #include "camera.h"
 #include "net.h"
 #include "store.h"
+#include "wifi_change.h"
 #include "ws_client.h"
 
 namespace live_view {
@@ -26,8 +29,16 @@ static volatile bool remoteWanted = false;
 static volatile int localViewers = 0;
 static String key;
 
+static std::atomic<bool> countWanted{false};
+
 void holdOff(bool on) { held = on; }
 String localKey() { return key; }
+
+void requestCount(const char* from) {
+  if (!countWanted.exchange(true)) Serial.printf("Pick event received (%s): counting now\n", from);
+}
+bool countRequested() { return countWanted.load(); }
+bool takeCountRequest() { return countWanted.exchange(false); }
 
 // ---- The newest frame, shared by the capture task and the senders ----
 
@@ -184,6 +195,11 @@ static bool watchingIn(const String& body) {
   return !deserializeJson(doc, body) && (doc["watching"] | false);
 }
 
+static bool countIn(const String& body) {
+  JsonDocument doc;
+  return !deserializeJson(doc, body) && (doc["count"] | false);
+}
+
 static bool stoppedIn(const String& body) {
   JsonDocument doc;
   return !deserializeJson(doc, body) && doc["watching"].is<bool>() && !doc["watching"].as<bool>();
@@ -264,6 +280,13 @@ static void remoteTask(void*) {
       Serial.printf("Live view: server unreachable (%d), will retry\n", status);
       delay(RETRY_MS);
       continue;
+    }
+    if (countIn(body)) requestCount("from the server");
+    {
+      JsonDocument doc;
+      if (!deserializeJson(doc, body) && doc["wifi"].is<JsonObject>()) {  // a new network, from the Settings page
+        wifi_change::offer(doc["wifi"]["id"] | "", doc["wifi"]["ssid"] | "", doc["wifi"]["password"] | "");
+      }
     }
     if (!watchingIn(body)) continue;
     if (held) Serial.println("Live view requested; waiting for the current count to finish");

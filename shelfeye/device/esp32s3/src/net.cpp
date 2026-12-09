@@ -18,20 +18,43 @@ void loadCustomCa() {
   }
 }
 
-bool connectWifi(const Config& cfg, uint32_t timeoutMs) {
-  if (WiFi.status() == WL_CONNECTED) return true;
+static String savedSsid, savedPassword;  // set from the dashboard; tried first
+
+void setSavedWifi(const String& ssid, const String& password) {
+  savedSsid = ssid;
+  savedPassword = password;
+}
+
+bool joinWifi(const String& ssid, const String& password, uint32_t timeoutMs, String& why) {
+  WiFi.disconnect();
+  delay(200);
   WiFi.mode(WIFI_STA);
   WiFi.setSleep(true);  // modem sleep between packets saves battery
   WiFi.setAutoReconnect(true);
-  WiFi.begin(cfg.wifiSsid.c_str(), cfg.wifiPassword.c_str());
+  WiFi.begin(ssid.c_str(), password.isEmpty() ? nullptr : password.c_str());
   uint32_t started = millis();
-  while (WiFi.status() != WL_CONNECTED && millis() - started < timeoutMs) delay(250);
-  if (WiFi.status() == WL_CONNECTED) {
-    Serial.printf("Wi-Fi connected to %s, IP %s\n", cfg.wifiSsid.c_str(), WiFi.localIP().toString().c_str());
+  wl_status_t status = WiFi.status();
+  while ((status = WiFi.status()) != WL_CONNECTED && millis() - started < timeoutMs) delay(250);
+  if (status == WL_CONNECTED) {
+    Serial.printf("Wi-Fi connected to %s, IP %s\n", ssid.c_str(), WiFi.localIP().toString().c_str());
     return true;
   }
-  Serial.printf("Wi-Fi: couldn't connect to %s\n", cfg.wifiSsid.c_str());
+  why = status == WL_NO_SSID_AVAIL ? String("network not found (out of range, or the name is wrong)")
+        : status == WL_CONNECT_FAILED ? String("the network refused to connect (wrong password?)")
+        : "no connection within " + String(timeoutMs / 1000) + " s (wrong password, or a weak signal?)";
+  Serial.printf("Wi-Fi: couldn't connect to %s: %s\n", ssid.c_str(), why.c_str());
   return false;
+}
+
+bool connectWifi(const Config& cfg, uint32_t timeoutMs) {
+  if (WiFi.status() == WL_CONNECTED) return true;
+  String why;
+  if (!savedSsid.isEmpty()) {  // the network set from the dashboard comes first
+    if (joinWifi(savedSsid, savedPassword, timeoutMs, why)) return true;
+    if (savedSsid == cfg.wifiSsid) return false;
+    Serial.printf("Wi-Fi: trying the settings file's network, %s, instead\n", cfg.wifiSsid.c_str());
+  }
+  return joinWifi(cfg.wifiSsid, cfg.wifiPassword, timeoutMs, why);
 }
 
 bool ensureWifi(const Config& cfg) {

@@ -17,6 +17,8 @@ from auth import current_user, router as auth_router
 from cameras import board_clash, camera_names, check_camera, is_online, last_contact, device_router as camera_device_router, router as cameras_router
 from db import api_doc, database
 from live import router as live_router
+from picks import router as picks_router, take_pending
+from wifi import device_router as wifi_device_router, router as wifi_router, take_for_board as take_wifi
 from password_reset import router as password_reset_router
 from settings import read_settings, router as settings_router
 from shelves import router as shelves_router
@@ -56,6 +58,7 @@ class Heartbeat(BaseModel):
     # Its fast local view (same Wi-Fi only), if it has one: address on its own network and link key.
     local_ip: str = ""
     local_view_key: str = ""
+    wifi_ssid: str = ""  # the Wi-Fi network it's on now
 
 
 app = FastAPI(title="ShelfEye")
@@ -65,6 +68,9 @@ app.include_router(cameras_router)
 app.include_router(shelves_router)
 app.include_router(settings_router)
 app.include_router(live_router)
+app.include_router(picks_router)
+app.include_router(wifi_router)
+app.include_router(wifi_device_router)
 app.include_router(password_reset_router)
 app.include_router(assistant_router)
 app.include_router(snapshots_router)
@@ -88,11 +94,18 @@ def post_heartbeat(node_id: str, heartbeat: Heartbeat, authorization: str = Head
     db.nodes.update_one(
         {"_id": node_id},
         {"$set": {"last_seen": now_iso(), "live_view": heartbeat.live_view,
-                  "local_ip": heartbeat.local_ip, "local_view_key": heartbeat.local_view_key}},
+                  "local_ip": heartbeat.local_ip, "local_view_key": heartbeat.local_view_key,
+                  **({"wifi_ssid": heartbeat.wifi_ssid[:32]} if heartbeat.wifi_ssid else {})}},
         upsert=True,
     )
     # The camera applies these, so dashboard changes reach it within one heartbeat.
-    return {"status": "ok", "settings": read_settings(db)}
+    # A waiting pick event goes too, for cameras that don't keep /live/wait open.
+    pick = take_pending(node_id)
+    reply = {"status": "ok", "settings": read_settings(db), "count": bool(pick)}
+    new_wifi = take_wifi(node_id)  # for cameras that don't keep /live/wait open
+    if new_wifi:
+        reply["wifi"] = new_wifi
+    return reply
 
 
 @app.post("/api/nodes/{node_id}/readings")
@@ -167,12 +180,14 @@ def get_nodes():
             "added_at": added.get(node_id, {}).get("created_at", ""),
             "last_seen": row.get("last_seen") or "",
             "last_contact": last_contact(row),  # latest time it reached the server at all
-            "online": is_online(row),  # worked out here, so the browser's clock doesn't matter
+            "online": is_online(row),
+            "last_pick": row.get("last_pick"),  # the latest pick event sent to it, or None  # worked out here, so the browser's clock doesn't matter
             "live_view": bool(row.get("live_view")),
             "local_ip": row.get("local_ip") or "",
             "local_view_url": local_view_url(row),
             "board_id": row.get("board_id") or "",
             "board_clash": board_clash(row),
+            "wifi_ssid": row.get("wifi_ssid") or "",  # the Wi-Fi network it's on
         }
         for node_id, row in sorted(rows.items())
     ]

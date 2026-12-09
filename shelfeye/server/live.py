@@ -17,6 +17,8 @@ from fastapi import APIRouter, Depends, Header, HTTPException, Request, WebSocke
 from fastapi.responses import StreamingResponse
 
 from auth import current_user
+import picks
+import wifi
 from cameras import check_camera, note_contact
 
 WAIT_SECONDS = 25  # how long a camera's /live/wait request is held open
@@ -52,11 +54,24 @@ async def wait_for_viewer(node_id: str, authorization: str = Header("")):
     """Camera side: returns once someone wants to watch, or after WAIT_SECONDS."""
     check_camera(node_id, authorization)
     channel = _channel(node_id)
-    try:
-        await asyncio.wait_for(channel.watched.wait(), WAIT_SECONDS)
-    except asyncio.TimeoutError:
-        pass
-    return {"watching": channel.viewers > 0}
+    pick = picks.take_pending(node_id)  # one sent while the camera was away
+    new_wifi = wifi.take_for_board(node_id)
+    if not pick and not new_wifi and not channel.viewers:
+        # Wake up for whichever comes first: a viewer, or a pick event (picks.py).
+        waits = [asyncio.ensure_future(channel.watched.wait()), asyncio.ensure_future(picks.signal(node_id).wait())]
+        try:
+            await asyncio.wait(waits, timeout=WAIT_SECONDS, return_when=asyncio.FIRST_COMPLETED)
+        finally:
+            for w in waits:
+                w.cancel()
+        pick = picks.take_pending(node_id)
+        new_wifi = wifi.take_for_board(node_id)
+    reply = {"watching": channel.viewers > 0, "count": bool(pick)}
+    if pick:
+        reply["pick"] = {"id": pick["id"], "source": pick["source"]}
+    if new_wifi:
+        reply["wifi"] = new_wifi  # a new network to switch to (Settings page, wifi.py)
+    return reply
 
 
 @router.post("/live/frame")

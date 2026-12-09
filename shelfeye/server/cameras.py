@@ -62,6 +62,20 @@ def _new_key():
 
 # ---------- the boards' side ----------
 
+def check_trigger(node_id, authorization):
+    """For pick events sent by other devices (a sensor, a till, a script): the shared
+    device token or this camera's own key. Unlike check_camera it doesn't count as
+    the camera being online, since it isn't the camera calling."""
+    token = authorization[7:] if authorization.startswith("Bearer ") else ""
+    if not token:
+        raise HTTPException(status_code=401, detail="Send the device token or the camera's key as a Bearer token")
+    if auth.DEVICE_TOKEN and secrets.compare_digest(token, auth.DEVICE_TOKEN):
+        return
+    camera = database().cameras.find_one({"_id": node_id}, {"key_hash": 1})
+    if not camera or not secrets.compare_digest(_hash(token), camera["key_hash"]):
+        raise HTTPException(status_code=401, detail="Wrong token for this camera")
+
+
 def check_camera(node_id, authorization, board_id=""):
     """For routes the boards call: is this request allowed to act as `node_id`?
 

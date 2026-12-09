@@ -7,6 +7,7 @@
 #include "live_view.h"
 #include "net.h"
 #include "store.h"
+#include "wifi_change.h"
 
 namespace uploader {
 
@@ -59,6 +60,7 @@ bool sendHeartbeat(const Config& cfg) {
   http.addHeader("Content-Type", "application/json");
   JsonDocument hb;
   hb["live_view"] = cfg.liveView;
+  hb["wifi_ssid"] = WiFi.SSID();  // shown on the Settings page
   // For the dashboard's "Fast local view" link (same Wi-Fi only). The address can
   // change when the router or hotspot restarts, so it's sent with every check-in.
   const String key = live_view::localKey();
@@ -86,8 +88,32 @@ bool sendHeartbeat(const Config& cfg) {
   if (!deserializeJson(doc, body)) {
     int days = doc["settings"]["keep_images_days"] | 0;
     if (days >= 1) store::setKeepImagesDays(days);
+    if (doc["count"] | false) live_view::requestCount("with the check-in");
+    if (doc["wifi"].is<JsonObject>()) {
+      wifi_change::offer(doc["wifi"]["id"] | "", doc["wifi"]["ssid"] | "", doc["wifi"]["password"] | "");
+    }
   }
   return true;
+}
+
+bool reportWifi(const Config& cfg, const String& id, bool ok, const String& ssid, const String& error) {
+  if (cfg.serverUrl.isEmpty() || WiFi.status() != WL_CONNECTED) return false;
+  HTTPClient http;
+  if (!conn.begin(http, cfg.serverUrl + "/api/nodes/" + cfg.nodeId + "/wifi/result", 20000)) return false;
+  http.addHeader("Authorization", "Bearer " + cfg.deviceToken);
+  http.addHeader("X-Board-Id", boardId());
+  http.addHeader("Content-Type", "application/json");
+  JsonDocument req;
+  req["id"] = id;
+  req["ok"] = ok;
+  req["ssid"] = ssid;
+  req["error"] = error;
+  String reqBody;
+  serializeJson(req, reqBody);
+  int status = http.POST(reqBody);
+  http.end();
+  if (status != 200) Serial.printf("Couldn't report the Wi-Fi change to the server (%d), will try again\n", status);
+  return status == 200;
 }
 
 void flushOutbox(const Config& cfg) {

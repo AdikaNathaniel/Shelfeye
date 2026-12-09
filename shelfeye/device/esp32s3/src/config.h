@@ -18,6 +18,9 @@ struct Config {
   uint32_t captureIntervalSeconds;
   float changeThreshold;
   uint32_t recheckMinutes;
+  // COUNT_MODE: true ("pick") = count only when a pick event arrives (and once at
+  // start-up); false ("auto") = also check the shelf every CAPTURE_INTERVAL_SECONDS.
+  bool countOnPickOnly;
   uint32_t keepImagesDays;
   bool liveView;
   float liveViewFps;
