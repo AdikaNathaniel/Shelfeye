@@ -44,6 +44,7 @@ export default function DataProvider({ children }: { children: React.ReactNode }
 
   useEffect(() => {
     let cancelled = false;
+    let session: "waiting" | "loading" | "ready" = "waiting";
 
     async function toLogin() {
       await logout(); // clears an expired cookie so the login page doesn't bounce back
@@ -51,7 +52,18 @@ export default function DataProvider({ children }: { children: React.ReactNode }
     }
 
     async function refresh() {
+      if (session === "loading") return;
       try {
+        // The dashboard needs a user before it can render. Retry this check
+        // after a connection failure, even if inventory is reachable again.
+        if (session === "waiting") {
+          session = "loading";
+          const me = await fetchMe();
+          if (cancelled) return;
+          session = "ready";
+          setUser(me);
+        }
+
         const next = await fetchDashboard();
         if (cancelled) return;
         setData(next);
@@ -61,21 +73,13 @@ export default function DataProvider({ children }: { children: React.ReactNode }
         if (cancelled) return;
         if (err instanceof UnauthorizedError) return toLogin();
         setConnection("offline"); // keep showing the last data we had
+      } finally {
+        if (session === "loading") session = "waiting";
       }
     }
 
     refreshRef.current = refresh;
-    fetchMe()
-      .then((me) => {
-        if (cancelled) return;
-        setUser(me);
-        refresh();
-      })
-      .catch((err) => {
-        if (cancelled) return;
-        if (err instanceof UnauthorizedError) toLogin();
-        else setConnection("offline");
-      });
+    refresh();
 
     const timer = setInterval(refresh, REFRESH_MS);
     return () => {

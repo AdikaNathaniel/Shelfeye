@@ -17,7 +17,7 @@ def _board_id():
 BOARD_ID = _board_id()
 
 
-def enroll(cfg):
+def enroll(cfg, board_id=BOARD_ID, timeout=15):
     """Adds this camera to the dashboard (or gets a new key, if it was added before) and
     keeps the camera ID and key in data_dir/camera.json. On success `cfg` uses them."""
     if not cfg.server_url or not cfg.shared_token:
@@ -25,9 +25,9 @@ def enroll(cfg):
     try:
         response = requests.post(
             f"{cfg.server_url}/api/cameras/enroll",
-            json={"board_id": BOARD_ID, "node_id": cfg.node_id},
+            json={"board_id": board_id, "node_id": cfg.node_id},
             headers={"Authorization": f"Bearer {cfg.shared_token}"},
-            timeout=15,
+            timeout=timeout,
         )
         response.raise_for_status()
         camera = response.json()
@@ -54,7 +54,7 @@ def forget_camera(cfg):
     (cfg.data_dir / "camera.json").unlink(missing_ok=True)
 
 
-def send_heartbeat(server_url, node_id, token, live_view):
+def send_heartbeat(server_url, node_id, token, live_view, board_id=BOARD_ID):
     """Tell the server this camera is alive and whether it offers live view.
 
     Returns the settings from the dashboard, or None if the server couldn't be reached.
@@ -65,7 +65,7 @@ def send_heartbeat(server_url, node_id, token, live_view):
         response = requests.post(
             f"{server_url}/api/nodes/{node_id}/heartbeat",
             json={"live_view": live_view},
-            headers={"Authorization": f"Bearer {token}", "X-Board-Id": BOARD_ID},
+            headers={"Authorization": f"Bearer {token}", "X-Board-Id": board_id},
             timeout=10,
         )
         response.raise_for_status()

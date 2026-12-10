@@ -104,7 +104,7 @@ bool WsClient::sendFrame(uint8_t opcode, const uint8_t* data, size_t len) {
   h += 4;
   if (!writeAll(head, h)) return false;
 
-  static uint8_t chunk[1436];  // one TLS record's worth at a time
+  uint8_t chunk[1436];  // each streaming task masks its own bytes
   for (size_t done = 0; done < len;) {
     size_t n = min(sizeof(chunk), len - done);
     for (size_t i = 0; i < n; i++) chunk[i] = data[done + i] ^ mask[(done + i) & 3];

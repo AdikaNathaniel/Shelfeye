@@ -19,6 +19,7 @@
 #include "config.h"
 #include "imaging.h"
 #include "live_view.h"
+#include "iwfcam_relay.h"
 #include "net.h"
 #include "storage.h"
 #include "store.h"
@@ -299,6 +300,7 @@ void setup() {
   if (!loadConfig(cfg, error)) fail(error);
   net::loadCustomCa();
   store::begin();
+  iwfcam_relay::pollSerial();
 
   // After deep sleep, carry on comparing with the last counted photo. After a
   // power-on or reset, count the first photo, as the Pi does.
@@ -350,6 +352,7 @@ void setup() {
 
   watchdogInit();
   live_view::start(cfg);  // remote and/or local live view, as configured
+  iwfcam_relay::start(cfg);
   if (cfg.countOnPickOnly) {
     log("ShelfEye %s ready: counting on pick events only (COUNT_MODE=pick)%s", cfg.nodeId.c_str(),
         cfg.liveView ? "" : "; pick events arrive with the 5-minute check-in, as live view is off");
@@ -361,6 +364,7 @@ void setup() {
 
 void loop() {
   esp_task_wdt_reset();
+  iwfcam_relay::pollSerial();
   wifi_change::applyIfOffered(cfg);  // a new network from the Settings page (takes up to ~1 minute)
   if (net::takeRenameRequest()) {  // the dashboard gave this board its number: show it on the Wi-Fi network
     log("Reconnecting to Wi-Fi so the network shows this board's new name");
@@ -390,6 +394,7 @@ void loop() {
 
   const bool takeCount = net::clockIsSet() && photoDue();
   if (takeCount) {  // readings need a real timestamp
+    iwfcam_relay::pauseForCount();
     const bool picked = live_view::takeCountRequest();
     countIfNeeded(picked);
     if (picked && retrySoon) live_view::requestCount("again, the last try didn't count");  // keep it until it counts
@@ -397,6 +402,7 @@ void loop() {
   esp_task_wdt_reset();
 
   if (online) uploader::flushOutbox(cfg);
+  if (takeCount) iwfcam_relay::resumeAfterCount();
   deleteOldImages();
   esp_task_wdt_reset();
 
@@ -417,6 +423,7 @@ void loop() {
   // Service the network independently of the photo timer.
   const uint32_t waitStarted = millis();
   while (true) {
+    iwfcam_relay::pollSerial();
     if (net::clockIsSet() && photoDue()) break;
     if (!online && millis() - waitStarted >= NETWORK_RETRY_SECONDS * 1000UL) break;
     if (wifi_change::isOffered()) break;

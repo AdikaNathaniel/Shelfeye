@@ -2,10 +2,10 @@
 
 **Base URL:** `https://shelfeye-server.onrender.com`
 
-- All endpoints are under `/api`. Requests and responses are JSON unless stated otherwise.
+- Application API endpoints are under `/api`. Requests and responses are JSON unless stated otherwise.
 - Times are ISO 8601 in UTC, for example `2026-12-08T19:03:03+00:00`.
-- Errors come back as `{"detail": "<message>"}` with a matching HTTP status ([Status codes](#14-status-codes)).
-- The first request after a quiet spell can take up to a minute while the server wakes up. Use a timeout of at least 60 s.
+- Backend errors usually include a `detail` field with a message or a list of validation errors. See [Status codes](#14-status-codes).
+- Allow for the hosting service to wake up after inactivity when setting client timeouts.
 
 ## Contents
 
@@ -24,12 +24,14 @@
 13. [Device endpoints](#13-device-endpoints)
 14. [Status codes](#14-status-codes)
 15. [All endpoints](#15-all-endpoints)
+16. [Dashboard and server routes](#16-dashboard-and-server-routes)
+17. [Local device endpoints](#17-local-device-endpoints)
 
 ---
 
 ## 1. Authentication
 
-Each endpoint uses one of two kinds of authentication. The tables in this document mark them **Login** and **Device**.
+The tables mark session authentication as **Login**, Bearer authentication as **Device**, and public requests as **None**.
 
 ### Login: a session cookie (people and apps acting for a user)
 
@@ -83,7 +85,7 @@ POST /api/nodes/1/pick    ≡    POST /api/nodes/shelf-2/pick
 |---|---|---|---|
 | POST | `/api/auth/register` | None | Create an account and log in |
 | POST | `/api/auth/login` | None | Log in |
-| POST | `/api/auth/logout` | Login | Log out |
+| POST | `/api/auth/logout` | None | Clear the cookie and revoke the supplied session, if any |
 | GET | `/api/auth/me` | Login | The logged-in user |
 | PATCH | `/api/auth/me` | Login | Change name and/or email |
 | POST | `/api/auth/forgot-password` | None | Email a password-reset link |
@@ -126,7 +128,7 @@ Errors:
 - `409`: the email is already used by another account.
 
 ### POST `/api/auth/forgot-password`
-Request: `{"email": "..."}`. Response: always `{"status": "ok"}`, so the reply doesn't reveal whether the account exists.
+Request: `{"email": "..."}`. A valid email address returns `{"status": "ok"}` whether or not the account exists. An invalid email address returns `400`.
 If it does exist, the server emails a link to `<dashboard>/reset-password?token=...`. The link is single-use, expires in 60 minutes, and is sent at most once a minute per account.
 
 ### POST `/api/auth/reset-password`
@@ -194,7 +196,7 @@ Sorted by camera number.
 |---|---|
 | `number` | Camera number (see section 2) |
 | `node_label` | Dashboard label derived from the permanent number, or `null` while unnumbered. Requests and records still use the existing `node_id`. |
-| `name` | Display name. Equals `node_id` until someone renames the camera. |
+| `name` | Default display name is the ID for self-enrolled cameras. Manually added cameras have the name supplied at creation. Unregistered cameras return an empty string. |
 | `added` | `true` if the camera has its own key |
 | `auto_added`, `added_at` | The camera enrolled itself, and when |
 | `last_seen` | Last check-in or reading; `""` if never |
@@ -230,7 +232,7 @@ Response:
 ```json
 { "node_id": "front-shelf", "name": "Front shelf", "key": "sek_...", "number": 2 }
 ```
-**The key is returned only here.** Store it securely.
+Store the returned key securely. Management endpoints never read back an existing key. The key endpoint issues a replacement.
 Errors:
 - `400`: invalid name or ID (names up to 60 characters; IDs can't be only digits).
 - `409`: the ID is already added.
@@ -286,7 +288,7 @@ Response:
 
 ## 8. Shelf photos and red marks
 
-After each count, the camera's photo is stored. Boxes that were taken are outlined ("red marks") until someone marks them as seen.
+When a device uploads a count photo, ShelfEye can show it with outlines for boxes that were taken. The marks stay visible until someone marks them as seen.
 
 | Method | Path | Auth | Purpose |
 |---|---|---|---|
@@ -309,7 +311,7 @@ After each count, the camera's photo is stored. Boxes that were taken are outlin
 ]
 ```
 - `box` is `[x0, y0, x1, y1]`, each 0–1000 across the photo's width and height. To draw it on an image of width `W` and height `H`, use `x = x0 * W / 1000`, and so on.
-- While unseen marks exist, `photo` stays on the photo where they were found. `newer_photo_waiting` is then `true`.
+- `photo` is `null` if no photo has been uploaded. When an unseen removal has a photo, the response holds that photo. `newer_photo_waiting` is `true` if a newer upload exists.
 - The 5 newest photos per camera are kept, plus any photo with unseen marks.
 
 ### POST `/api/nodes/{node_id}/removals/seen`
@@ -349,16 +351,12 @@ Response:
 ```
 Errors: `401` (missing or wrong token); `404` (no such camera); `422` (field too long).
 
-**What happens:**
-1. The camera is notified within about a second.
-2. It takes a photo, waits 10 s for the hand to clear, confirms the shelf is still, and counts.
-3. New counts appear in `/api/inventory` and `/api/events` about a minute after the pick.
+The server delivers a queued pick in a live-wait response or at the next heartbeat. On ESP32-S3, a pick triggers two captures 10 seconds apart before counting. Counts appear in `/api/inventory` after upload, and any changes appear in `/api/events`. The time depends on camera availability, motion, and the counting and upload requests. The current Raspberry Pi client does not act on queued picks.
 
 **Behaviour to rely on:**
-- **Offline camera:** the event is kept and delivered when the camera reconnects. `camera_online` is then `false`.
-- **Bursts:** several picks before the camera starts counting become one count.
-- **Busy camera:** if live view is open or the shelf is still moving, the camera retries every 30 s until it counts.
-- **Safe to retry:** sending the same pick twice causes at most one extra count.
+- An offline camera has one pending pick slot. A newer request replaces that slot, and each accepted request is recorded in pick history.
+- ESP32-S3 can defer counting while live view is active. It waits up to 30 seconds between settling retries and can count after three motion retries.
+- Each POST creates a new pick ID. Repeating the request can trigger another count.
 
 **Examples**
 
@@ -431,7 +429,7 @@ Request:
 
 | Field | Notes |
 |---|---|
-| `ssid` | 1–32 characters |
+| `ssid` | 1–32 UTF-8 bytes after trimming |
 | `password` | 8–63 characters, or `""` for an open network |
 | `node_ids` | Camera IDs or numbers. Empty (`[]`) sends it to **every** camera. |
 
@@ -459,7 +457,7 @@ Errors: `400` (invalid name or password); `404` (unknown camera).
 **Safety rules built into the camera:**
 - The camera keeps the new network only once it has connected **and** reached the server over it. Otherwise it goes back to its previous network.
 - Its original network, from its settings file, always remains a fallback.
-- The password is deleted from the server as soon as the camera receives it, and no endpoint ever returns it.
+- The server removes the stored password when it hands the update to the camera. Only the authenticated device delivery response includes it. Dashboard Wi-Fi responses omit passwords.
 
 ### DELETE `/api/wifi/{node_id}`
 Response: `{"status": "ok"}`.
@@ -506,7 +504,9 @@ Errors: `400`, `429`, `502`, `503`.
 
 ## 13. Device endpoints
 
-Endpoints for the camera itself. The ShelfEye firmware already implements them. They're only needed to build a new kind of camera device. All use **Device** auth, and should also send `X-Board-Id: <MAC address>`.
+All of these endpoints use **Device** authentication. Send `X-Board-Id: <MAC address>` on heartbeat, reading, and Wi-Fi result requests. Enrollment takes `board_id` in the request body. The live and photo routes do not use that header.
+
+ESP32-S3 uses WebSockets for live video and supports picks, Wi-Fi updates and count-photo uploads. The current Raspberry Pi client enrolls, sends heartbeats and automatic counts, and uses HTTP JPEG frames for live video. It keeps counted stills locally and does not apply dashboard picks or Wi-Fi changes.
 
 | Method | Path | When |
 |---|---|---|
@@ -537,7 +537,7 @@ Response:
 ```json
 { "status": "ok", "settings": { "keep_images_days": 365 }, "count": false, "number": 3 }
 ```
-- `number` is the camera's number. The ShelfEye firmware uses it as its name on the Wi-Fi network, for example `Node-3`.
+- `number` is included when the camera has an assigned number. ESP32-S3 uses it in its network name, for example `Node-3`.
 - `count: true` means a pick event is waiting: count now.
 - A `wifi` object (see `/live/wait`) means a new network is waiting.
 - `401` means the key was replaced or the camera removed: enroll again.
@@ -557,12 +557,12 @@ A complete snapshot of the shelf. Products missing from `items` are removed from
 - `changed_grid` is optional: one character per cell, row by row, `"1"` = changed since the last count.
 
 ### POST `/api/nodes/{node_id}/readings/{reading_id}/photo?captured_at=...`
-- The body is the raw JPEG (`Content-Type: image/jpeg`), up to 4 MB.
+- The body is the raw JPEG (`Content-Type: image/jpeg`), up to 4 MiB. Omit `captured_at` to use the server receipt time.
 - Response: `{"status": "ok"}`.
 - Errors: `400` if it isn't a JPEG; `413` if it's too large.
 
 ### GET `/api/nodes/{node_id}/live/wait`
-Held open for up to 25 s, and answered immediately when there is something to do. Call it again as soon as it returns.
+Held open for up to 25 seconds when quiet. A viewer or pick signal wakes the wait. Call again when idle.
 ```json
 { "watching": false, "count": true, "pick": { "id": "a258f4c7...", "source": "weight-sensor" },
   "wifi": { "id": "4dd84e62...", "ssid": "Pharmacy-WiFi", "password": "secret-pass" } }
@@ -576,11 +576,11 @@ Held open for up to 25 s, and answered immediately when there is something to do
 
 ### WS `/api/nodes/{node_id}/live/ws`
 - Send the `Authorization` header in the WebSocket handshake.
-- Send each JPEG frame (up to 2 MB) as a binary message.
+- Send each JPEG frame (up to 2 MiB) as a binary message.
 - The server sends `{"watching": false}` when the last viewer leaves; stop then.
 
 ### POST `/api/nodes/{node_id}/live/frame`
-The body is one JPEG (up to 2 MB). Response: `{"watching": true|false}`. Stop when it's `false`.
+Send one JPEG as `Content-Type: image/jpeg` (up to 2 MiB). The response has a boolean `watching` field. Stop sending frames when it is `false`. An empty or oversized frame returns `400`.
 
 ### POST `/api/nodes/{node_id}/wifi/result`
 Request: `{"id": "<wifi id>", "ok": true, "ssid": "Pharmacy-WiFi", "error": ""}`. Response: `{"status": "ok"}`.
@@ -600,8 +600,8 @@ Request: `{"id": "<wifi id>", "ok": true, "ssid": "Pharmacy-WiFi", "error": ""}`
 | 403 | Logged in, but the current password is missing or wrong (changing email) |
 | 404 | No such camera, shelf or photo |
 | 409 | Already exists, or conflicts with the current state |
-| 413 | Photo larger than 4 MB |
-| 422 | Request body doesn't match the expected fields or types |
+| 413 | Shelf photo larger than 4 MiB |
+| 422 | Request validation failed. FastAPI typically returns a list of field errors in `detail`. |
 | 429 | Too many requests (chat assistant: 20 per minute) |
 | 502 | An upstream service (OpenAI) couldn't be reached |
 | 503 | A feature isn't configured on the server, or the database is unavailable |
@@ -614,7 +614,7 @@ Request: `{"id": "<wifi id>", "ok": true, "ssid": "Pharmacy-WiFi", "error": ""}`
 |---|---|---|---|
 | 1 | POST | `/api/auth/register` | None |
 | 2 | POST | `/api/auth/login` | None |
-| 3 | POST | `/api/auth/logout` | Login |
+| 3 | POST | `/api/auth/logout` | None |
 | 4 | GET | `/api/auth/me` | Login |
 | 5 | PATCH | `/api/auth/me` | Login |
 | 6 | POST | `/api/auth/forgot-password` | None |
@@ -651,3 +651,52 @@ Request: `{"id": "<wifi id>", "ok": true, "ssid": "Pharmacy-WiFi", "error": ""}`
 | 37 | WS | `/api/nodes/{node_id}/live/ws` | Device |
 | 38 | POST | `/api/nodes/{node_id}/live/frame` | Device |
 | 39 | POST | `/api/nodes/{node_id}/wifi/result` | Device |
+
+## 16. Dashboard and server routes
+
+The dashboard at `https://shelfeye-gogoplus.vercel.app` forwards `/api/*` to `SHELFEYE_API_URL`. Its dedicated `GET /api/nodes/{node_id}/stream` handler forwards the session cookie and relays the MJPEG response. Next.js also supplies `HEAD` and `OPTIONS` for that handler. Devices connect directly to the backend for WebSockets.
+
+| Dashboard route | Access and purpose |
+|---|---|
+| `/` | Session. Overview |
+| `/inventory` | Session. Current stock by node |
+| `/activity` | Session. Stock changes |
+| `/shelf` | Session. Shelf photos and removal marks |
+| `/cameras` | Session. Nodes, count requests and live view |
+| `/chat` | Session. ShelfEye assistant |
+| `/settings` | Session. Shelves, Wi-Fi and account |
+| `/login` | Public. Sign in |
+| `/register` | Public. Create an account |
+| `/forgot-password` | Public. Request a reset link |
+| `/reset-password` | Public. Set a password using the reset token |
+| `/icon.svg` | Public. Dashboard icon |
+
+FastAPI serves `GET` and `HEAD` for `/openapi.json`, `/docs`, `/docs/oauth2-redirect`, and `/redoc` on the backend. The OpenAPI schema covers HTTP routes. Use section 13 for the device WebSocket.
+
+## 17. Local device endpoints
+
+The production ESP32-S3 serves these routes on the local network with `LOCAL_VIEW` enabled. The node's **Fast local view** link supplies its address and view key.
+
+| Method and port | Path and query | Purpose |
+|---|---|---|
+| GET / 80 | `/?key={view_key}` | HTML page with local video and rotation controls |
+| GET / 80 | `/rotate?key={view_key}&turn={direction}` | Rotate by 90 degrees using `left` or `right`. Saves and returns the angle. |
+| GET / 81 | `/stream?key={view_key}` | MJPEG video. A missing or incorrect key returns `403`. |
+
+The Raspberry Pi production client relays live video through the backend. The separate diagnostic preview, `device/preview.py`, serves the following on port 8080 by default without authentication.
+
+| Method | Path | Purpose |
+|---|---|---|
+| GET | `/` | Diagnostic preview page |
+| GET | `/index.html` | Alternate diagnostic preview page URL |
+| GET | `/stream.mjpg` | Diagnostic MJPEG feed |
+
+The separate ESP32-S3 AI test firmware serves these routes on its local network without the production view key.
+
+| Method and port | Path and query | Purpose |
+|---|---|---|
+| GET / 80 | `/` | Test interface |
+| GET / 80 | `/status` | Latest test state and results as JSON |
+| GET / 80 | `/cmd?line={command}` | Queue a test command and return the queue status |
+| GET / 80 | `/mask` | Latest binary detection mask, when available |
+| GET / 81 | `/stream` | Test MJPEG stream |

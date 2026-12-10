@@ -14,6 +14,7 @@ const MAX_ATTEMPTS = RETRY_DELAYS_MS.length + 1;
 
 export default function LiveView({ nodeId, onClose }: { nodeId: string; onClose: () => void }) {
   const [state, setState] = useState<State>("connecting");
+  const [streamSession] = useState(() => Date.now().toString(36));
   const [attempt, setAttempt] = useState(0); // each attempt opens a fresh stream
   const [failures, setFailures] = useState(0); // in a row, reset by the first frame
   const imgRef = useRef<HTMLImageElement>(null);
@@ -94,7 +95,7 @@ export default function LiveView({ nodeId, onClose }: { nodeId: string; onClose:
               <img
                 ref={imgRef}
                 key={attempt}
-                src={`/api/nodes/${encodeURIComponent(nodeId)}/stream?session=${attempt}`}
+                src={`/api/nodes/${encodeURIComponent(nodeId)}/stream?session=${streamSession}-${attempt}`}
                 alt={`Live camera feed from ${nodeId}`}
                 onError={fail}
               />
