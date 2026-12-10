@@ -6,10 +6,10 @@ import { useShelfEye } from "@/components/DataProvider";
 import { ChatIcon } from "@/components/Icons";
 
 const SUGGESTIONS = [
+  "Which nodes are online right now?",
+  "What is Node-1 reporting?",
   "What's running low or out of stock?",
-  "How many units are on the shelves in total?",
   "What was taken today?",
-  "Which products moved the most this week?",
 ];
 
 export default function ChatPage() {
@@ -64,9 +64,9 @@ export default function ChatPage() {
         {empty ? (
           <div className="chat-empty">
             <div className="chat-empty-icon"><ChatIcon size={26} /></div>
-            <h2>Ask about your stock</h2>
+            <h2>Ask about ShelfEye</h2>
             <p className="muted">
-              I can see your live inventory and recent activity. Ask me anything about the products on your shelves.
+              Ask about stock, recent activity, node status, shelf photos, or Wi-Fi changes.
             </p>
             <div className="chat-suggests">
               {SUGGESTIONS.map((s) => (
@@ -104,7 +104,7 @@ export default function ChatPage() {
         <textarea
           ref={inputRef}
           className="chat-input"
-          placeholder={`Ask about your stock, ${user.name.split(/\s+/)[0]}…`}
+          placeholder={`Ask about ShelfEye, ${user.name.split(/\s+/)[0]}…`}
           value={draft}
           rows={1}
           onChange={(e) => setDraft(e.target.value)}

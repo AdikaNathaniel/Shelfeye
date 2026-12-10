@@ -53,6 +53,7 @@ bool enroll(Config& cfg) {
 }
 
 bool sendHeartbeat(const Config& cfg) {
+  heartbeatStatus = 0;
   if (cfg.serverUrl.isEmpty()) return false;
   HTTPClient http;
   if (!conn.begin(http, cfg.serverUrl + "/api/nodes/" + cfg.nodeId + "/heartbeat", 20000)) return false;

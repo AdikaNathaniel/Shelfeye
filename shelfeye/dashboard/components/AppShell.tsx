@@ -28,7 +28,7 @@ const PAGE_INFO: Record<string, { title: string; subtitle: string }> = {
   "/activity": { title: "Activity", subtitle: "Items taken and added, as the cameras saw them" },
   "/shelf": { title: "Shelf view", subtitle: "The latest shelf photo, with red marks where boxes were taken" },
   "/cameras": { title: "Nodes", subtitle: "Node status, counts, and live view" },
-  "/chat": { title: "Chat", subtitle: "Ask about your stock in plain language" },
+  "/chat": { title: "Chat", subtitle: "Ask about stock, nodes, and recent activity" },
   "/settings": { title: "Settings", subtitle: "Shelves and your account" },
 };
 

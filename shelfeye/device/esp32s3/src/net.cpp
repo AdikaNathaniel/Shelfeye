@@ -43,6 +43,7 @@ void setSavedWifi(const String& ssid, const String& password) {
 }
 
 bool joinWifi(const String& ssid, const String& password, uint32_t timeoutMs, String& why) {
+  WiFi.setAutoReconnect(false);
   WiFi.disconnect();
   delay(200);
   if (!deviceName.isEmpty()) {
@@ -52,12 +53,16 @@ bool joinWifi(const String& ssid, const String& password, uint32_t timeoutMs, St
   }
   WiFi.mode(WIFI_STA);
   WiFi.setSleep(true);  // modem sleep between packets saves battery
-  WiFi.setAutoReconnect(true);
   WiFi.begin(ssid.c_str(), password.isEmpty() ? nullptr : password.c_str());
   uint32_t started = millis();
   wl_status_t status = WiFi.status();
-  while ((status = WiFi.status()) != WL_CONNECTED && millis() - started < timeoutMs) delay(250);
-  if (status == WL_CONNECTED) {
+  while (millis() - started < timeoutMs) {
+    status = WiFi.status();
+    if (status == WL_CONNECTED && WiFi.SSID() == ssid) break;
+    delay(250);
+  }
+  if (status == WL_CONNECTED && WiFi.SSID() == ssid) {
+    WiFi.setAutoReconnect(true);
     Serial.printf("Wi-Fi connected to %s, IP %s\n", ssid.c_str(), WiFi.localIP().toString().c_str());
     return true;
   }
@@ -77,12 +82,6 @@ bool connectWifi(const Config& cfg, uint32_t timeoutMs) {
     Serial.printf("Wi-Fi: trying the settings file's network, %s, instead\n", cfg.wifiSsid.c_str());
   }
   return joinWifi(cfg.wifiSsid, cfg.wifiPassword, timeoutMs, why);
-}
-
-bool ensureWifi(const Config& cfg) {
-  if (WiFi.status() == WL_CONNECTED) return true;
-  WiFi.disconnect();
-  return connectWifi(cfg);
 }
 
 bool clockIsSet() { return time(nullptr) > 1700000000; }  // after Nov 2023

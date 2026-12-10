@@ -28,6 +28,7 @@
 
 static const uint32_t SETTLE_SECONDS = 10;      // gap between the photo showing a change and the one confirming it
 static const uint32_t HEARTBEAT_SECONDS = 300;
+static const uint32_t NETWORK_RETRY_SECONDS = 15;
 static const uint32_t RETRY_SECONDS = 30;       // after a skipped count, try again this soon
 // The settle check only has to catch a hand or box in motion, which changes far
 // more than this; smaller differences are sensor noise (the GC2145 is noisy).
@@ -49,10 +50,13 @@ static Config cfg;
 // Whether this board sends with its own camera key (from when it added itself to the
 // dashboard, or from SHELFEYE_CAMERA_KEY), rather than the shared device token.
 static bool hasOwnKey = false;
+static uint32_t photoWaitStarted = 0;
+static uint32_t photoWaitMs = 0;
+static bool waitingForPhotoRetry = false;
 
 // Kept in RTC memory, so it survives deep sleep (but not a power cut).
 RTC_DATA_ATTR static time_t lastAnalysisAt = 0;
-RTC_DATA_ATTR static time_t lastHeartbeatAt = 0;
+RTC_DATA_ATTR static time_t nextHeartbeatAt = 0;
 RTC_DATA_ATTR static bool haveLastAnalyzed = false;
 
 static uint8_t* lastAnalyzed = nullptr;  // fingerprint of the last photo we sent to OpenAI
@@ -63,6 +67,11 @@ static uint8_t* lastAnalyzed = nullptr;  // fingerprint of the last photo we sen
 static bool haveBaseline = false;
 static uint8_t* current = nullptr;
 static uint8_t* settled = nullptr;
+
+static bool photoDue() {
+  return millis() - photoWaitStarted >= photoWaitMs ||
+         (!waitingForPhotoRetry && live_view::countRequested());
+}
 
 static void log(const char* fmt, ...) {
   char buf[256];
@@ -295,7 +304,7 @@ void setup() {
   // power-on or reset, count the first photo, as the Pi does.
   if (esp_sleep_get_wakeup_cause() != ESP_SLEEP_WAKEUP_TIMER) {
     haveLastAnalyzed = false;  // RTC memory survives a software reset, so clear it
-    lastHeartbeatAt = 0;
+    nextHeartbeatAt = 0;
   }
   if (haveLastAnalyzed && !store::loadFingerprint(lastAnalyzed)) haveLastAnalyzed = false;
   // Even after a restart, the last counted photo's fingerprint in flash is the
@@ -359,16 +368,16 @@ void loop() {
     net::connectWifi(cfg);
   }
   esp_task_wdt_reset();
-  bool online = net::ensureWifi(cfg) && (net::clockIsSet() || net::syncClock());
+  const bool online = net::connectWifi(cfg) && (net::clockIsSet() || net::syncClock());
 
-  if (online && time(nullptr) - lastHeartbeatAt >= (time_t)HEARTBEAT_SECONDS) {
+  if (online && time(nullptr) >= nextHeartbeatAt) {
     if (!hasOwnKey && uploader::enroll(cfg)) {
       log("Restarting to use camera %s", cfg.nodeId.c_str());  // so live view starts with the new ID and key
       Serial.flush();
       ESP.restart();
     }
-    uploader::sendHeartbeat(cfg);
-    lastHeartbeatAt = time(nullptr);
+    const bool checkedIn = uploader::sendHeartbeat(cfg);
+    nextHeartbeatAt = time(nullptr) + (checkedIn ? HEARTBEAT_SECONDS : NETWORK_RETRY_SECONDS);
     if (hasOwnKey && !cfg.keyInSettings && uploader::lastHeartbeatStatus() == 401) {
       // A new key was made, or the camera was removed, on the dashboard: add it again.
       log("The server no longer accepts this board's key; adding it to the dashboard again");
@@ -379,7 +388,8 @@ void loop() {
   }
   esp_task_wdt_reset();
 
-  if (net::clockIsSet()) {  // readings need a real timestamp
+  const bool takeCount = net::clockIsSet() && photoDue();
+  if (takeCount) {  // readings need a real timestamp
     const bool picked = live_view::takeCountRequest();
     countIfNeeded(picked);
     if (picked && retrySoon) live_view::requestCount("again, the last try didn't count");  // keep it until it counts
@@ -397,16 +407,21 @@ void loop() {
     esp_sleep_enable_timer_wakeup((uint64_t)cfg.captureIntervalSeconds * 1000000ULL);
     esp_deep_sleep_start();  // wakes up in setup()
   }
-  // Wait for the next photo, feeding the watchdog while we do. A pick event ends
-  // the wait at once (unless the last try just failed: then give it RETRY_SECONDS).
-  const uint32_t wait = retrySoon ? min(RETRY_SECONDS, cfg.captureIntervalSeconds) : cfg.captureIntervalSeconds;
-  const bool retrying = retrySoon;
-  retrySoon = false;
-  const uint32_t started = millis();
-  while (millis() - started < wait * 1000UL) {
-    if (!retrying && live_view::countRequested()) break;
+  if (takeCount) {
+    waitingForPhotoRetry = retrySoon;
+    const uint32_t wait = retrySoon ? min(RETRY_SECONDS, cfg.captureIntervalSeconds) : cfg.captureIntervalSeconds;
+    photoWaitStarted = millis();
+    photoWaitMs = wait * 1000UL;
+    retrySoon = false;
+  }
+  // Service the network independently of the photo timer.
+  const uint32_t waitStarted = millis();
+  while (true) {
+    if (net::clockIsSet() && photoDue()) break;
+    if (!online && millis() - waitStarted >= NETWORK_RETRY_SECONDS * 1000UL) break;
     if (wifi_change::isOffered()) break;
     if (net::renamePending()) break;  // a new name on the Wi-Fi network: reconnect now, not after the wait
+    if (online && (WiFi.status() != WL_CONNECTED || time(nullptr) >= nextHeartbeatAt)) break;
     delay(250);
     esp_task_wdt_reset();
   }

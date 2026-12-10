@@ -483,14 +483,14 @@ Errors: `409` if the camera has already received the change.
 ## 12. Chat assistant
 
 ### POST `/api/assistant/chat`
-**Login.** Answers questions about the stock in plain language.
+**Login.** Answers read-only questions about stock, activity, node status and counts, shelf assignments, picks, Wi-Fi changes, and photo and removal records.
 
 Request: the conversation so far, ending with the user's question:
 ```json
 { "messages": [
   { "role": "user", "content": "What is running low?" },
   { "role": "assistant", "content": "Epilim Chrono 500 has 2 left." },
-  { "role": "user", "content": "What was taken today?" }
+  { "role": "user", "content": "What is Node-1 reporting?" }
 ] }
 ```
 Response: `{"reply": "..."}`.

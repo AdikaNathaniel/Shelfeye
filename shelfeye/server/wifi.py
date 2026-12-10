@@ -42,16 +42,21 @@ def _iso(dt):
     return dt.isoformat(timespec="seconds")
 
 
+def wifi_update_status(update):
+    """The status shown on the dashboard, including expired delivery attempts."""
+    status = update["status"]
+    if status == "sent" and update.get("sent_at") and \
+            _now() - datetime.fromisoformat(update["sent_at"]) > timedelta(minutes=NO_ANSWER_MINUTES):
+        return "no_answer"
+    return status
+
+
 def _public(update):
     """An update as the dashboard sees it: never the password."""
     if not update:
         return None
-    status = update["status"]
-    if status == "sent" and update.get("sent_at") and \
-            _now() - datetime.fromisoformat(update["sent_at"]) > timedelta(minutes=NO_ANSWER_MINUTES):
-        status = "no_answer"
     return {
-        "id": update["id"], "ssid": update["ssid"], "status": status, "error": update.get("error", ""),
+        "id": update["id"], "ssid": update["ssid"], "status": wifi_update_status(update), "error": update.get("error", ""),
         "requested_at": update.get("requested_at", ""), "requested_by": update.get("requested_by", ""),
         "finished_at": update.get("finished_at", ""),
     }

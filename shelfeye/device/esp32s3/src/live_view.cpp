@@ -262,7 +262,8 @@ static void streamRemote(const String& base) {
 static void remoteTask(void*) {
   const String base = config->serverUrl + "/api/nodes/" + config->nodeId + "/live";
   while (true) {
-    if (!net::ensureWifi(*config)) {
+    // The main loop owns Wi-Fi changes. Reconnecting here can interrupt a network switch.
+    if (WiFi.status() != WL_CONNECTED || !net::clockIsSet()) {
       delay(RETRY_MS);
       continue;
     }
