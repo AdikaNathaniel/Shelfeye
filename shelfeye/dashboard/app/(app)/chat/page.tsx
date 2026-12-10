@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 import { type ChatMessage, UnauthorizedError, sendChat } from "@/lib/api";
 import { useShelfEye } from "@/components/DataProvider";
 import { ChatIcon } from "@/components/Icons";
@@ -11,6 +11,45 @@ const SUGGESTIONS = [
   "What's running low or out of stock?",
   "What was taken today?",
 ];
+
+function replyText(text: string) {
+  return text.split(/(\*\*[^*]+\*\*|`[^`]+`)/).map((part, i) => {
+    if (i % 2 === 0) return part;
+    return part.startsWith("**")
+      ? <strong key={i}>{part.slice(2, -2)}</strong>
+      : <code key={i}>{part.slice(1, -1)}</code>;
+  });
+}
+
+function ChatAnswer({ content }: { content: string }) {
+  const blocks: ReactNode[] = [];
+  let bullets: string[] = [];
+
+  function flushBullets() {
+    if (!bullets.length) return;
+    blocks.push(<ul key={blocks.length}>{bullets.map((bullet, i) => <li key={i}>{replyText(bullet)}</li>)}</ul>);
+    bullets = [];
+  }
+
+  for (const line of content.split(/\r?\n/)) {
+    const text = line.trim();
+    const bullet = /^[-*•]\s+(.+)$/.exec(text);
+    if (bullet) {
+      bullets.push(bullet[1]);
+      continue;
+    }
+    flushBullets();
+    if (!text) continue;
+
+    const heading = /^#{1,6}\s+(.+)$/.exec(text);
+    blocks.push(heading
+      ? <h3 key={blocks.length}>{replyText(heading[1])}</h3>
+      : <p key={blocks.length}>{replyText(text)}</p>);
+  }
+  flushBullets();
+
+  return <div className="chat-bubble chat-answer">{blocks}</div>;
+}
 
 export default function ChatPage() {
   const { user, signOut } = useShelfEye();
@@ -80,7 +119,9 @@ export default function ChatPage() {
           <div className="chat-thread">
             {messages.map((m, i) => (
               <div key={i} className={`chat-msg ${m.role}`}>
-                <div className="chat-bubble">{m.content}</div>
+                {m.role === "assistant"
+                  ? <ChatAnswer content={m.content} />
+                  : <div className="chat-bubble">{m.content}</div>}
               </div>
             ))}
             {sending && (

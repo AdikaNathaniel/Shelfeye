@@ -29,6 +29,9 @@ MAX_MESSAGES = 16          # how much prior conversation we accept from the clie
 MAX_TOOL_ROUNDS = 4        # how many times the model may call tools before answering
 RATE_LIMIT = 20            # questions per user per minute
 RATE_WINDOW = 60
+ISO_TIMESTAMP = re.compile(
+    r"\b\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:?\d{2})?\b",
+)
 
 _rate_lock = threading.Lock()
 _recent: dict[str, list[float]] = defaultdict(list)
@@ -271,9 +274,29 @@ SYSTEM_PROMPT = (
     "recent picks and unseen removals. Use the snapshot's Wi-Fi status to distinguish queued changes from applied ones. "
     "A reported pick does not prove a new count uploaded. "
     "Use the activity tools for historical stock questions. The snapshot timestamps are UTC. "
+    "For a node summary, use a short Markdown heading such as '## Node-11', then the status, "
+    "a bullet list of product counts, and short lines for any relevant check-in, count, Wi-Fi or pick details. "
+    "Use bold labels to make the details easy to scan. Show dates as '10 Dec 2026, 11:15 AM UTC' "
+    "instead of ISO timestamps. Use the dashboard label alone unless someone asks for the internal ID. "
+    "Answer a simple question directly without adding a summary layout. "
     "Keep replies concise. Say when data is missing or a request cannot be answered from ShelfEye, "
     "and never claim to perform an action. You cannot see camera images or live video."
 )
+
+
+def _format_reply(content: str) -> str:
+    def format_timestamp(match: re.Match) -> str:
+        raw = match[0]
+        try:
+            value = datetime.fromisoformat(raw.replace("Z", "+00:00"))
+        except ValueError:
+            return raw
+        value = value.astimezone(timezone.utc) if value.tzinfo else value.replace(tzinfo=timezone.utc)
+        hour = value.hour % 12 or 12
+        period = "AM" if value.hour < 12 else "PM"
+        return f"{value.day} {value:%b %Y}, {hour}:{value.minute:02d} {period} UTC"
+
+    return ISO_TIMESTAMP.sub(format_timestamp, content.strip())
 
 
 # ---- The endpoint ----
@@ -323,7 +346,7 @@ def chat(body: ChatBody, user: dict = Depends(current_user)):
             )
             msg = completion.choices[0].message
             if not msg.tool_calls:
-                return ChatReply(reply=(msg.content or "").strip() or "I'm not sure how to answer that.")
+                return ChatReply(reply=_format_reply(msg.content or "") or "I'm not sure how to answer that.")
             messages.append({
                 "role": "assistant",
                 "content": msg.content or "",

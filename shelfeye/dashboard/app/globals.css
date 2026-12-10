@@ -439,6 +439,16 @@ td.num { font-weight: 700; font-size: 15px; font-variant-numeric: tabular-nums; 
   border: 1px solid var(--border);
   border-bottom-left-radius: 4px;
 }
+.chat-answer {
+  display: grid;
+  gap: 7px;
+  line-height: 1.45;
+  white-space: normal;
+}
+.chat-answer :where(h3, p, ul) { margin: 0; }
+.chat-answer h3 { font-size: 1.05em; }
+.chat-answer ul { list-style: disc; padding-inline-start: 1.35em; }
+.chat-answer li + li { margin-top: 3px; }
 .chat-typing { display: flex; gap: 5px; align-items: center; }
 .chat-typing span {
   width: 7px; height: 7px; border-radius: 50%;
