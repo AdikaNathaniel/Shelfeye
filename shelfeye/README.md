@@ -1,130 +1,90 @@
-# ShelfEye setup and development
+# ShelfEye
 
-ShelfEye gives pharmacy teams a view of what is on the shelf between manual stock checks. This guide covers running the backend and dashboard, testing a count with a photo, and connecting hardware.
+**Camera-based stock checks for pharmacy shelves.** ShelfEye counts visible products, records stock changes, and shows staff which shelves need attention.
 
-## Run ShelfEye locally
+<img src="shelfeye/Shelfeye.jpg" alt="Pharmacy aisle with stocked shelves on both sides" width="760">
 
-You need Python, a MongoDB connection, and Node.js 20.9 or later. An OpenAI API key is required for photo counting and for the dashboard chat assistant. The dashboard can load with the backend and MongoDB before any camera is connected.
+## The problem
 
-The copy commands are for a fresh setup. If you already have a configuration file, edit that copy in place.
+A shelf can run out of a product between manual stock checks. Staff may only notice when a customer asks for it. Walking the aisles takes time, and a count written down earlier can quickly go stale.
 
-### 1. Start the backend
+ShelfEye gives staff a shared view of what's visible on each shelf, when it was last counted, and what needs restocking. If a count drops from **6 boxes to 2**, the dashboard shows the new count, flags low stock, and records the change in **Activity**. A staff member can see which shelf needs attention before doing another round of manual checks.
 
-From the `shelfeye` directory, run these commands in a terminal.
+## What staff can do
 
-```bash
-cd server
-python -m pip install -r requirements.txt
-cp .env.example .env
-```
-
-In `server/.env`, set `MONGODB_URI` and choose a strong random `SHELFEYE_DEVICE_TOKEN`. Use the same shared token in your device configuration so a new camera can enroll. Set `OPENAI_API_KEY` on the server if you want to use the chat assistant.
-
-```bash
-python -m uvicorn app:app --host 127.0.0.1 --port 8000
-```
-
-FastAPI serves its interactive API reference at `http://localhost:8000/docs`. MongoDB stores users, stock counts, activity, node status, and shelf photos. Run a single backend process for live view because it relays frames in memory.
-
-### 2. Start the dashboard
-
-Open a second terminal in the `shelfeye` directory.
-
-```bash
-cd dashboard
-npm ci
-cp .env.example .env.local
-npm run dev
-```
-
-On PowerShell you can use `Copy-Item .env.example .env` and `Copy-Item .env.example .env.local` in the corresponding directories.
-
-Open `http://localhost:3000` and create a local test account. The dashboard forwards `/api/*` to the backend URL in `SHELFEYE_API_URL`. The default is `http://localhost:8000`.
-
-### 3. Test a shelf count with a photo
-
-You can test the rest of the pipeline before connecting a camera. Run these commands from the `shelfeye` directory.
-
-```bash
-cd device
-python -m pip install -r requirements.txt
-cp shelfeye.env.example shelfeye.env
-cp catalog.example.json catalog.json
-```
-
-Edit `shelfeye.env` and set the following values.
-
-| Setting | Local test value |
+| Dashboard area | What it shows |
 |---|---|
-| `SHELFEYE_NODE_ID` | An unused ID such as `shelf-demo` |
-| `SHELFEYE_SERVER_URL` | `http://127.0.0.1:8000` |
-| `SHELFEYE_DEVICE_TOKEN` | The shared token from `server/.env` |
-| `OPENAI_API_KEY` | The OpenAI key you want to use for the device's image analysis |
-| `SHELFEYE_DATA_DIR` | `./shelfeye-data` |
-| `SHELFEYE_CATALOG` | `./catalog.json` |
+| **Inventory** | Product counts by shelf or node, restocking status, and the time of the last reading |
+| **Activity** | Stock increases and decreases over time |
+| **Shelf view** | Uploaded shelf photos, with markers for possible removals and a way to mark them as seen |
+| **Nodes** | Camera check-in status and live views for connected nodes |
+| **Chat** | Answers to questions about stock, recent activity, and node status |
 
-```bash
-python -m shelfeye_device --config shelfeye.env --image path/to/shelf-photo.jpg
+## ShelfEye in practice
+
+<table>
+  <tr>
+    <td width="33%"><img src="Images/ESP32_2MP-Cam.png" alt="ShelfEye live view showing medicine boxes on a shelf" width="235"></td>
+    <td width="33%"><img src="Images/Setup_Image_1.jpg" alt="ShelfEye prototype setup with camera boards and a Raspberry Pi" width="235"></td>
+    <td width="33%"><img src="Images/casing.png" alt="Render of the ShelfEye camera enclosure" width="235"></td>
+  </tr>
+  <tr>
+    <td><strong>Live shelf view</strong></td>
+    <td><strong>Prototype hardware</strong></td>
+    <td><strong>Camera enclosure</strong></td>
+  </tr>
+</table>
+
+[Browse all project photos, camera comparisons, and diagrams](Images/).
+
+## How it works
+
+```mermaid
+flowchart LR
+    A["ESP32-S3 or Raspberry Pi"] -->|Shelf photo| B["OpenAI vision"]
+    B -->|Product names and counts| A
+    A -->|Readings and check-ins| C["FastAPI backend"]
+    C -->|Inventory and activity| D["MongoDB"]
+    C -->|Stock data and live video| E["Next.js dashboard"]
+    F["iWFCam camera"] -->|Local video| G["Relay"]
+    G -->|Live frames| C
 ```
 
-Run it with a second photo of the same shelf after removing an item. Check **Inventory** for the new count and **Activity** for the change. The stock changes originate from counted photos, so test with well-lit images and visible labels.
+1. A counting node captures a shelf image on its configured schedule or when a supported pick event requests a count.
+2. The device checks for movement before submitting an image for analysis. OpenAI returns product names and counts from what's visible.
+3. The device compares the result with the previous count and sends a reading to ShelfEye. If the network is down, it queues the reading for retry.
+4. The backend updates the inventory and stock history. The dashboard also shows the last check-in, so staff can distinguish a recent reading from an offline node.
 
-## Connect camera hardware
+A camera can only count products it can see. ShelfEye works best with steady mounting, even lighting, and labels facing the camera.
 
-When a physical device runs on a different machine from the backend, use a backend URL reachable from that device. For a private LAN test, bind Uvicorn to the server machine's LAN IP and use that address in the device config. For a hosted setup, use your backend's HTTPS URL. Keep the server behind private access during testing.
+## Hardware and software
 
-### ESP32-S3 with PlatformIO
+- **ESP32-S3** firmware supports the DFRobot and generic camera-board profiles. It handles shelf counting and live view, with pick-triggered counts on supported configurations.
+- **Raspberry Pi** runs a Python camera client with automatic counts and live view.
+- **iWFCam** uses a separate relay on the same local network. The relay forwards live video to ShelfEye.
+- **FastAPI and MongoDB** handle the API, camera enrollment, accounts, inventory, and activity. **Next.js** serves the dashboard.
 
-The firmware has profiles for the DFRobot camera board (`dfrobot`) and a generic ESP32-S3 CAM pin layout (`esp32s3cam`). Choose the profile that matches your board. Read the [ESP32-S3 firmware guide](device/esp32s3/README.md) and [board flashing guide](documentation/ShelfEye_ESP32S3_12_Board_Flashing_Guide.docx) before provisioning.
+## Run it locally
 
-From `shelfeye/device/esp32s3`, copy `.env.example` to `data/.env`, then fill in Wi-Fi and server settings. On a fresh DFRobot board, use a unique device ID and point `--port` at its actual USB serial port.
+Start MongoDB and the FastAPI backend, start the Next.js dashboard, then test with one shelf photo before setting up hardware. The setup guide includes the commands, configuration keys, and device checks for each step.
 
-```powershell
-Copy-Item .env.example data/.env
-python flash.py --id shelf-demo --env dfrobot --port COM6
-```
+**[Start with the local setup guide →](shelfeye/README.md#run-shelfeye-locally)**
 
-The example uses `COM6`. Check available ports with `python -m platformio device list`. `flash.py` uploads firmware and a filesystem image. On an existing board, use the firmware-only upload described in the firmware guide if you want to keep its saved settings and local data.
+Keep deployments private until you restrict registration and device-management permissions. Use environment files or your hosting platform's secret settings for credentials.
 
-### Raspberry Pi
+## Project files
 
-Use a Pi with a supported camera and internet access. A Pi Zero W or Zero 2 W has built-in Wi-Fi. An original Pi Zero needs a compatible network adapter, and early board revisions need a camera that matches their available ports. See the [Raspberry Pi setup guide](documentation/ShelfEye_Raspberry_Pi_Node_12_Setup.pdf).
+| Path | What lives there |
+|---|---|
+| [`shelfeye/dashboard/`](shelfeye/dashboard/) | Next.js dashboard |
+| [`shelfeye/server/`](shelfeye/server/) | FastAPI backend and MongoDB integration |
+| [`shelfeye/device/`](shelfeye/device/) | Raspberry Pi client, ESP32-S3 firmware, and iWFCam relay |
+| [`shelfeye/documentation/`](shelfeye/documentation/) | API reference and hardware setup guides |
+| [`Casing/`](Casing/) | Camera enclosure designs |
 
-Check whether the Pi detects its ribbon-cable camera before starting ShelfEye.
+## Documentation
 
-```bash
-rpicam-hello --list-cameras
-```
-
-The Pi runs the `shelfeye` systemd service. Confirm it is active and inspect recent check-in and count logs.
-
-```bash
-sudo systemctl status shelfeye --no-pager
-sudo journalctl -u shelfeye -n 40 --no-pager
-```
-
-### iWFCam
-
-The iWFCam integration uses a relay on the camera's local network. In the project setup it appears as **Node-13** and provides live video. A Windows or Intel mini PC can host the relay, while the DFRobot relay is a firmware trial with a lower measured frame rate. See the [iWFCam relay guide](documentation/ShelfEye_iWFCam_Node_13_Relay.md) for the feed path and host options.
-
-## Count quality and device behavior
-
-- Mount the camera firmly and keep labels facing it. Use even lighting and cover a shelf area small enough for the labels to stay legible.
-- Counts represent visible stock. Products behind the front row or obscured by glare may be missed.
-- ESP32-S3 can count on a schedule and after a pick event. In pick-only mode, it counts at startup and on requested picks. The Pi client currently uses automatic counts.
-- Devices queue readings that cannot be uploaded. Browser live view needs an active device connection.
-- A device ID such as `shelf-demo` identifies stored readings. The server assigns the numbered dashboard label separately during enrollment.
-
-## Deployment and credentials
-
-The current registration flow gives every signed-in account access to the same dashboard data. Keep deployments private until registration is restricted and device management is limited to authorized operators.
-
-Keep OpenAI keys, MongoDB credentials, the shared device token, and camera keys in local configuration or deployment secrets. The device sends shelf images to OpenAI for counting. If you enable the chat assistant, the backend sends relevant ShelfEye data to OpenAI to answer questions.
-
-## Reference
-
-- [Project photos and diagrams](../Images/)
-- [API reference in Markdown](documentation/API.md)
-- [API reference in PDF](documentation/ShelfEye_Documentation.pdf)
-- [Board setup and flashing](device/esp32s3/README.md)
-- [iWFCam video relay guide in PDF](documentation/ShelfEye_iWFCam_Node_13_Relay.pdf)
+- [API reference](shelfeye/documentation/API.md) and [PDF edition](shelfeye/documentation/ShelfEye_Documentation.pdf)
+- [ESP32-S3 firmware and flashing](shelfeye/device/esp32s3/README.md)
+- [Raspberry Pi setup](shelfeye/documentation/ShelfEye_Raspberry_Pi_Node_12_Setup.pdf)
+- [Why the iWFCam needs a relay](shelfeye/documentation/ShelfEye_iWFCam_Node_13_Relay.md)
