@@ -1,8 +1,8 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { BoxCorners, Removal, ShelfViewData, UnauthorizedError, clockTime, fetchShelfViews, markRemovalsSeen, timeAgo, timeAndDate } from "@/lib/api";
-import { useShelfEye, useShelfName } from "@/components/DataProvider";
+import { BoxCorners, Removal, ShelfViewData, UnauthorizedError, clockTime, fetchShelfViews, markRemovalsSeen, nodeLabel, timeAgo, timeAndDate } from "@/lib/api";
+import { useShelfEye } from "@/components/DataProvider";
 import { ArrowDownIcon, CheckIcon, ShelfIcon } from "@/components/Icons";
 import { EmptyState } from "@/components/ui";
 
@@ -29,8 +29,7 @@ function groupRemovals(removals: Removal[]) {
   return [...groups.values()];
 }
 
-function ShelfCard({ view, onSeen }: { view: ShelfViewData; onSeen: () => Promise<void> }) {
-  const shelfName = useShelfName();
+function ShelfCard({ view, label, onSeen }: { view: ShelfViewData; label: string; onSeen: () => Promise<void> }) {
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const taken = view.removals.reduce((sum, r) => sum + r.taken, 0);
@@ -54,14 +53,13 @@ function ShelfCard({ view, onSeen }: { view: ShelfViewData; onSeen: () => Promis
       <div className="card-head">
         <div>
           <h2>
-            {shelfName(view.node_id)}
+            {label}
             {taken > 0 && <span className="taken-badge">{taken} taken</span>}
           </h2>
           <p>
             {view.photo
               ? <>Photo from {clockTime(view.photo.captured_at)} · {timeAgo(view.photo.captured_at)}</>
               : "No photo yet"}
-            {shelfName(view.node_id) !== view.node_id && <> · Camera {view.node_id}</>}
           </p>
         </div>
         <div className="shelf-actions">
@@ -84,7 +82,7 @@ function ShelfCard({ view, onSeen }: { view: ShelfViewData; onSeen: () => Promis
         {view.photo ? (
           <div className="shelf-photo">
             {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img src={view.photo.url} alt={`Shelf photo from ${shelfName(view.node_id)}`} />
+            <img src={view.photo.url} alt={`Shelf photo from ${label}`} />
             {view.marks.map((m) => (
               // Labels stay inside the photo: inside the box at the top edge, right-aligned near the right edge.
               <div key={m.id} style={boxStyle(m.box)}
@@ -129,7 +127,7 @@ function ShelfCard({ view, onSeen }: { view: ShelfViewData; onSeen: () => Promis
 }
 
 export default function ShelfViewPage() {
-  const { refresh } = useShelfEye();
+  const { data, refresh } = useShelfEye();
   const [views, setViews] = useState<ShelfViewData[] | null>(null);
   const [failed, setFailed] = useState(false);
 
@@ -155,17 +153,25 @@ export default function ShelfViewPage() {
   if (!views.length) {
     return (
       <div className="card">
-        <EmptyState icon={<ShelfIcon />} title="No cameras yet">
-          Shelf photos appear here once a camera has checked in and counted.
+        <EmptyState icon={<ShelfIcon />} title="No nodes yet">
+          Shelf photos appear here once a node has checked in and counted.
         </EmptyState>
       </div>
     );
   }
 
+  const nodesById = new Map(data?.nodes.map((node) => [node.node_id, node]));
   return (
     <div className="shelf-list">
       {failed && <p className="shelf-note error">Can&apos;t reach the server right now, showing the last photos. Retrying…</p>}
-      {views.map((v) => <ShelfCard key={v.node_id} view={v} onSeen={load} />)}
+      {views.map((view) => (
+        <ShelfCard
+          key={view.node_id}
+          view={view}
+          label={nodeLabel(nodesById.get(view.node_id) ?? { node_id: view.node_id })}
+          onSeen={load}
+        />
+      ))}
     </div>
   );
 }
