@@ -406,6 +406,7 @@ void loop() {
   while (millis() - started < wait * 1000UL) {
     if (!retrying && live_view::countRequested()) break;
     if (wifi_change::isOffered()) break;
+    if (net::renamePending()) break;  // a new name on the Wi-Fi network: reconnect now, not after the wait
     delay(250);
     esp_task_wdt_reset();
   }

@@ -41,7 +41,7 @@ export default function OverviewPage() {
         <StatCard label="Products tracked" value={dash ?? inventory.length} hint={`${units} units on shelves`} icon={<BoxIcon />} />
         <StatCard label="Need restocking" value={dash ?? attention.length} hint={`${out} out of stock`} icon={<AlertIcon />} tone="danger" />
         <StatCard label="Taken today" value={dash ?? taken} hint={`${added} added today`} icon={<ArrowDownIcon />} />
-        <StatCard label="Cameras online" value={dash ?? `${reporting}/${nodes.length}`} hint={!nodes.length ? "No cameras yet" : reporting === nodes.length ? "All on and connected" : `${nodes.length - reporting} offline`} icon={<CameraIcon />} tone="good" />
+        <StatCard label="Nodes online" value={dash ?? `${reporting}/${nodes.length}`} hint={!nodes.length ? "No nodes yet" : reporting === nodes.length ? "All on and connected" : `${nodes.length - reporting} offline`} icon={<CameraIcon />} tone="good" />
       </section>
 
       <div className="grid-2">

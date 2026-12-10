@@ -29,6 +29,8 @@ void setDeviceName(const String& name) {
   if (wasSet || WiFi.status() == WL_CONNECTED) renameWanted = true;  // reconnect so the network sees it
 }
 
+bool renamePending() { return renameWanted; }
+
 bool takeRenameRequest() {
   const bool wanted = renameWanted;
   renameWanted = false;

@@ -171,6 +171,7 @@ Sorted by camera number.
   {
     "node_id": "shelf-2",
     "number": 1,
+    "node_label": "Node-1",
     "name": "shelf-2",
     "added": true,
     "auto_added": true,
@@ -192,6 +193,7 @@ Sorted by camera number.
 | Field | Meaning |
 |---|---|
 | `number` | Camera number (see section 2) |
+| `node_label` | Dashboard label derived from the permanent number, or `null` while unnumbered. Requests and records still use the existing `node_id`. |
 | `name` | Display name. Equals `node_id` until someone renames the camera. |
 | `added` | `true` if the camera has its own key |
 | `auto_added`, `added_at` | The camera enrolled itself, and when |

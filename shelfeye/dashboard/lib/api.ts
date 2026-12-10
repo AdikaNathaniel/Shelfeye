@@ -21,8 +21,9 @@ export type StockEvent = {
 
 export type ShelfNode = {
   node_id: string;
-  number: number | null; // Camera 1, 2, 3, ...: permanent, never reused (null from an older server)
-  name: string; // set when the camera was added on the Cameras page
+  number: number | null; // Permanent and never reused (null from an older server)
+  node_label?: string | null; // Node-1, Node-2, ...
+  name: string; // optional name set on the Nodes page
   added: boolean; // has its own key (added itself, or by hand); false = reporting with the shared token
   auto_added: boolean; // the board added itself on its first start-up
   added_at: string; // when it was added ("" if not added)
@@ -277,9 +278,9 @@ export const addCamera = (name: string, nodeId = "") => postJson<CameraKey>("/ap
 export const renameCamera = (nodeId: string, name: string) => sendJson<{ name: string }>("PATCH", cameraPath(nodeId), { name });
 export const newCameraKey = (nodeId: string) => postJson<CameraKey>(`${cameraPath(nodeId)}/key`);
 export const removeCamera = (nodeId: string) => sendJson("DELETE", cameraPath(nodeId));
-/** "Camera 1", or the camera ID if the server hasn't numbered it (an older server). */
-export const cameraLabel = (c: { number?: number | null; node_id: string }) =>
-  c.number ? `Camera ${c.number}` : c.node_id;
+/** The node's numbered display name, including when an older API sends only its number. */
+export const nodeLabel = (node: { node_label?: string | null; number?: number | null; node_id: string }) =>
+  node.node_label || (node.number ? `Node-${node.number}` : node.node_id);
 
 /** Sends a pick event: the camera takes a photo and counts within seconds. */
 export const countNow = (nodeId: string) =>

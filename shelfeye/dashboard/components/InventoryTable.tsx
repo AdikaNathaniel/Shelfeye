@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useState } from "react";
-import { InventoryRow, LOW_STOCK, Shelf, StockLevel, stockLevel, timeAgo } from "@/lib/api";
+import { InventoryRow, LOW_STOCK, Shelf, ShelfNode, StockLevel, nodeLabel, stockLevel, timeAgo } from "@/lib/api";
 import { BoxIcon, CameraIcon, SearchIcon } from "./Icons";
 import { EmptyState, StockPill } from "./ui";
 
@@ -20,23 +20,27 @@ function matchesFilter(level: StockLevel, filter: Filter) {
   return level !== "ok"; // "Low" includes out-of-stock items, which are the lowest of all
 }
 
-/** One section on the page: a shelf from Settings, or a camera that isn't on any shelf yet. */
-type Group = { key: string; name: string; nodeId: string | null; onShelf: boolean; rows: InventoryRow[] };
+type Group = { key: string; name: string; nodeId: string | null; shelfName?: string; rows: InventoryRow[] };
 
-function groupRows(rows: InventoryRow[], shelves: Shelf[]): Group[] {
-  const groups: Group[] = shelves.map((s) => ({
-    key: `shelf-${s.id}`,
-    name: s.name,
-    nodeId: s.node_id,
-    onShelf: true,
-    rows: rows.filter((r) => r.node_id === s.node_id),
-  }));
-  const assigned = new Set(shelves.map((s) => s.node_id));
-  const loose = [...new Set(rows.map((r) => r.node_id))].filter((id) => !assigned.has(id)).sort();
-  for (const nodeId of loose) {
-    groups.push({ key: `camera-${nodeId}`, name: nodeId, nodeId, onShelf: false, rows: rows.filter((r) => r.node_id === nodeId) });
+function groupRows(rows: InventoryRow[], shelves: Shelf[], nodes: ShelfNode[]): Group[] {
+  const nodeById = new Map(nodes.map((node) => [node.node_id, node]));
+  const shelfByNode = new Map(shelves.map((shelf) => [shelf.node_id, shelf]));
+  const nodeIds = new Set([...nodeById.keys(), ...rows.map((row) => row.node_id)]);
+  for (const shelf of shelves) {
+    if (shelf.node_id) nodeIds.add(shelf.node_id);
   }
-  return groups;
+  const numberFor = (id: string) => nodeById.get(id)?.number ?? Number.MAX_SAFE_INTEGER;
+  const orderedIds = [...nodeIds].sort((a, b) => numberFor(a) - numberFor(b) || a.localeCompare(b));
+  const groups: Group[] = orderedIds.map((nodeId) => ({
+    key: `node-${nodeId}`,
+    name: nodeLabel(nodeById.get(nodeId) ?? { node_id: nodeId }),
+    nodeId,
+    shelfName: shelfByNode.get(nodeId)?.name,
+    rows: rows.filter((row) => row.node_id === nodeId),
+  }));
+  return groups.concat(shelves.filter((shelf) => !shelf.node_id).map((shelf) => ({
+    key: `shelf-${shelf.id}`, name: shelf.name, nodeId: null, rows: [],
+  })));
 }
 
 function ShelfSection({ group, visible }: { group: Group; visible: InventoryRow[] }) {
@@ -53,19 +57,19 @@ function ShelfSection({ group, visible }: { group: Group; visible: InventoryRow[
           <p>{summary}</p>
         </div>
         {group.nodeId && (
-          <span className="tag">
-            <CameraIcon size={13} /> {group.onShelf ? `Camera ${group.nodeId}` : "Not on a shelf yet"}
+          <span className="tag" title={group.shelfName ? "Assigned shelf" : undefined}>
+            <CameraIcon size={13} /> {group.shelfName ?? "Not on a shelf yet"}
           </span>
         )}
       </div>
 
       {!group.nodeId ? (
-        <EmptyState icon={<CameraIcon />} title="No camera on this shelf yet">
-          Assign a camera to {group.name} in <Link href="/settings" className="link">Settings</Link> and its products will appear here.
+        <EmptyState icon={<CameraIcon />} title="No node on this shelf yet">
+          Assign a node to {group.name} in <Link href="/settings" className="link">Settings</Link> and its products will appear here.
         </EmptyState>
       ) : !group.rows.length ? (
         <EmptyState icon={<BoxIcon />} title="Waiting for the first count">
-          Products appear here as soon as camera {group.nodeId} sends its first count.
+          Products appear here as soon as {group.name} sends its first count.
         </EmptyState>
       ) : !visible.length ? (
         <div className="empty small">No products on this shelf match your search or filter.</div>
@@ -95,16 +99,15 @@ function ShelfSection({ group, visible }: { group: Group; visible: InventoryRow[
   );
 }
 
-type Props = { rows: InventoryRow[]; shelves: Shelf[]; loading: boolean };
+type Props = { rows: InventoryRow[]; shelves: Shelf[]; nodes: ShelfNode[]; loading: boolean };
 
-export default function InventoryTable({ rows, shelves, loading }: Props) {
+export default function InventoryTable({ rows, shelves, nodes, loading }: Props) {
   const [query, setQuery] = useState("");
-  const [shelfKey, setShelfKey] = useState(""); // "" means all shelves
+  const [groupKey, setGroupKey] = useState("");
   const [filter, setFilter] = useState<Filter>("all");
 
-  const groups = groupRows(rows, shelves);
-  // The shelf may have been deleted in Settings since it was picked.
-  const activeKey = groups.some((g) => g.key === shelfKey) ? shelfKey : "";
+  const groups = groupRows(rows, shelves, nodes);
+  const activeKey = groups.some((g) => g.key === groupKey) ? groupKey : "";
   const shown = groups.filter((g) => !activeKey || g.key === activeKey);
 
   const q = query.trim().toLowerCase();
@@ -120,7 +123,7 @@ export default function InventoryTable({ rows, shelves, loading }: Props) {
         <div className="card-head">
           <div>
             <h2>All products</h2>
-            <p>Grouped by shelf, lowest stock first</p>
+            <p>Grouped by node, lowest stock first</p>
           </div>
           <div className="segmented" role="group" aria-label="Filter by stock level">
             {FILTERS.map((f) => (
@@ -142,9 +145,9 @@ export default function InventoryTable({ rows, shelves, loading }: Props) {
               onChange={(e) => setQuery(e.target.value)}
             />
           </div>
-          <select className="select" aria-label="Filter by shelf" value={activeKey} onChange={(e) => setShelfKey(e.target.value)}>
-            <option value="">All shelves</option>
-            {groups.map((g) => <option key={g.key} value={g.key}>{g.name}</option>)}
+          <select className="select" aria-label="Filter by node or shelf" value={activeKey} onChange={(e) => setGroupKey(e.target.value)}>
+            <option value="">All nodes and shelves</option>
+            {groups.map((g) => <option key={g.key} value={g.key}>{g.shelfName ? `${g.name} (${g.shelfName})` : g.name}</option>)}
           </select>
         </div>
       </section>
@@ -154,7 +157,7 @@ export default function InventoryTable({ rows, shelves, loading }: Props) {
       ) : !groups.length ? (
         <div className="card">
           <EmptyState icon={<BoxIcon />} title="No products yet">
-            Products appear here once a shelf camera sends its first count.
+            Products appear here once a node sends its first count.
           </EmptyState>
         </div>
       ) : (

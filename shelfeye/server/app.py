@@ -189,7 +189,8 @@ def get_nodes():
     return [
         {
             "node_id": node_id,
-            "number": numbers.get(node_id),  # Camera 1, 2, 3, ...: never changes, never reused
+            "number": numbers.get(node_id),  # Permanent and never reused
+            "node_label": f"Node-{numbers[node_id]}" if node_id in numbers else None,
             "name": added[node_id]["name"] if node_id in added else "",
             "added": node_id in added,
             "auto_added": bool(added.get(node_id, {}).get("auto")),  # added itself on its first start-up

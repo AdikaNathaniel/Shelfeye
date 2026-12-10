@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useState } from "react";
-import { LOW_STOCK, ShelfNode, cameraLabel, timeAgo } from "@/lib/api";
+import { LOW_STOCK, ShelfNode, nodeLabel, timeAgo } from "@/lib/api";
 import { useShelfEye } from "./DataProvider";
 import {
   ActivityIcon, BoxIcon, CameraIcon, ChatIcon, LogOutIcon, Logo, OverviewIcon, SettingsIcon, ShelfIcon, SidebarCollapseIcon,
@@ -15,7 +15,7 @@ const NAV = [
   { href: "/inventory", label: "Inventory", icon: BoxIcon },
   { href: "/activity", label: "Activity", icon: ActivityIcon },
   { href: "/shelf", label: "Shelf view", icon: ShelfIcon },
-  { href: "/cameras", label: "Cameras", icon: CameraIcon },
+  { href: "/cameras", label: "Nodes", icon: CameraIcon },
   { href: "/chat", label: "Chat", icon: ChatIcon },
   { href: "/settings", label: "Settings", icon: SettingsIcon },
 ];
@@ -24,10 +24,10 @@ const COLLAPSED_KEY = "shelfeye.sidebarCollapsed";
 
 const PAGE_INFO: Record<string, { title: string; subtitle: string }> = {
   "/": { title: "Overview", subtitle: "Stock levels across all your shelves" },
-  "/inventory": { title: "Inventory", subtitle: "Every product the cameras can see" },
+  "/inventory": { title: "Inventory", subtitle: "Stock reported by each node" },
   "/activity": { title: "Activity", subtitle: "Items taken and added, as the cameras saw them" },
   "/shelf": { title: "Shelf view", subtitle: "The latest shelf photo, with red marks where boxes were taken" },
-  "/cameras": { title: "Cameras", subtitle: "Your shelf cameras and live view" },
+  "/cameras": { title: "Nodes", subtitle: "Node status, counts, and live view" },
   "/chat": { title: "Chat", subtitle: "Ask about your stock in plain language" },
   "/settings": { title: "Settings", subtitle: "Shelves and your account" },
 };
@@ -48,7 +48,7 @@ function Brand() {
   );
 }
 
-/** Top-right: are the shelf cameras on and connected? Links to the Cameras page. */
+/** Shows node connectivity and links to the Nodes page. */
 function DeviceStatus({ nodes, connection }: { nodes: ShelfNode[] | undefined; connection: string }) {
   if (connection === "offline") {
     return (
@@ -67,20 +67,20 @@ function DeviceStatus({ nodes, connection }: { nodes: ShelfNode[] | undefined; c
   let detail = "";
   if (!nodes.length) {
     tone = "stale";
-    text = "No cameras yet";
+    text = "No nodes yet";
   } else if (!offline.length) {
     tone = "pulse";
-    text = nodes.length === 1 ? `${cameraLabel(nodes[0])} online` : `All ${nodes.length} cameras online`;
+    text = nodes.length === 1 ? `${nodeLabel(nodes[0])} online` : `All ${nodes.length} nodes online`;
   } else if (nodes.length === 1) {
     const n = nodes[0];
-    text = `${cameraLabel(n)} offline`;
+    text = `${nodeLabel(n)} offline`;
     detail = n.last_contact ? `last seen ${timeAgo(n.last_contact)}` : "never connected";
   } else {
     tone = online.length ? "wait" : "off";
-    text = !online.length ? "All cameras offline"
-      : offline.length === 1 ? `${cameraLabel(offline[0])} offline` : `${offline.length} of ${nodes.length} cameras offline`;
+    text = !online.length ? "All nodes offline"
+      : offline.length === 1 ? `${nodeLabel(offline[0])} offline` : `${offline.length} of ${nodes.length} nodes offline`;
   }
-  const title = nodes.map((n) => `${cameraLabel(n)} (${n.name || n.node_id}): ${n.online ? "online" : "offline"}`).join("\n");
+  const title = nodes.map((n) => `${nodeLabel(n)}: ${n.online ? "online" : "offline"}`).join("\n");
 
   return (
     <Link href="/cameras" className={`status device-status ${tone === "pulse" ? "is-online" : "is-offline"}`}

@@ -1,8 +1,8 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { LIVE_VIEW_MAX_MINUTES } from "@/lib/api";
-import { useShelfName } from "./DataProvider";
+import { LIVE_VIEW_MAX_MINUTES, nodeLabel } from "@/lib/api";
+import { useShelfEye } from "./DataProvider";
 
 type State = "connecting" | "watching" | "retrying" | "gave-up" | "timed-out";
 
@@ -17,7 +17,8 @@ export default function LiveView({ nodeId, onClose }: { nodeId: string; onClose:
   const [attempt, setAttempt] = useState(0); // each attempt opens a fresh stream
   const [failures, setFailures] = useState(0); // in a row, reset by the first frame
   const imgRef = useRef<HTMLImageElement>(null);
-  const shelfName = useShelfName();
+  const { data } = useShelfEye();
+  const label = nodeLabel(data?.nodes.find((node) => node.node_id === nodeId) ?? { node_id: nodeId });
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => e.key === "Escape" && onClose();
@@ -71,10 +72,10 @@ export default function LiveView({ nodeId, onClose }: { nodeId: string; onClose:
 
   return (
     <div className="overlay" onClick={onClose}>
-      <div className="live-card" role="dialog" aria-label={`Live view of ${shelfName(nodeId)}`} onClick={(e) => e.stopPropagation()}>
+      <div className="live-card" role="dialog" aria-label={`Live view of ${label}`} onClick={(e) => e.stopPropagation()}>
         <div className="card-head">
           <h2>
-            Live view · {shelfName(nodeId)}
+            Live view · {label}
             {state === "watching" && <span className="live-tag">LIVE</span>}
           </h2>
           <button className="btn" onClick={onClose}>Close</button>
@@ -85,8 +86,8 @@ export default function LiveView({ nodeId, onClose }: { nodeId: string; onClose:
               {/* Sits under the image and shows until the first frame covers it. */}
               <p className="live-message">
                 {attempt === 0
-                  ? "Connecting to the camera… If it's in the middle of a count, this can take up to 2 minutes."
-                  : "Reconnecting to the camera…"}
+                  ? "Connecting to the node… If it's in the middle of a count, this can take up to 2 minutes."
+                  : "Reconnecting to the node…"}
               </p>
               {/* Unmounting this <img> closes the stream, which lets the Pi resume counting. */}
               {/* eslint-disable-next-line @next/next/no-img-element */}

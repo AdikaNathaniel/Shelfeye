@@ -5,5 +5,5 @@ import InventoryTable from "@/components/InventoryTable";
 
 export default function InventoryPage() {
   const { data } = useShelfEye();
-  return <InventoryTable rows={data?.inventory ?? []} shelves={data?.shelves ?? []} loading={!data} />;
+  return <InventoryTable rows={data?.inventory ?? []} shelves={data?.shelves ?? []} nodes={data?.nodes ?? []} loading={!data} />;
 }

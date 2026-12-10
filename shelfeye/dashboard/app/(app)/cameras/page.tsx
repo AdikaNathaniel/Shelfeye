@@ -2,9 +2,9 @@
 
 import { useState } from "react";
 import {
-  CameraKey, LOW_STOCK, ShelfNode, addCamera, cameraLabel, countNow, isReporting, newCameraKey, removeCamera, renameCamera, timeAgo,
+  CameraKey, LOW_STOCK, ShelfNode, addCamera, countNow, isReporting, newCameraKey, nodeLabel, removeCamera, renameCamera, timeAgo,
 } from "@/lib/api";
-import { useShelfEye, useShelfName } from "@/components/DataProvider";
+import { useShelfEye } from "@/components/DataProvider";
 import { FormError } from "@/components/AuthFields";
 import { AlertIcon, CameraIcon, CheckIcon, PlusIcon, VideoIcon } from "@/components/Icons";
 import LiveView from "@/components/LiveView";
@@ -27,7 +27,7 @@ function KeyPanel({ camera, onDone }: { camera: CameraKey; onDone: () => void })
   }
 
   return (
-    <section className="card key-panel" role="dialog" aria-label={`Settings for camera ${camera.node_id}`}>
+    <section className="card key-panel" role="dialog" aria-label={`Settings for node ${camera.node_id}`}>
       <div className="card-head">
         <div>
           <h2>Set up {camera.name || camera.node_id}</h2>
@@ -46,11 +46,11 @@ function KeyPanel({ camera, onDone }: { camera: CameraKey; onDone: () => void })
           <li>On the ESP32: replace the <code>SHELFEYE_NODE_ID</code> line in <code>device/esp32s3/data/.env</code> and
             add the key line, then run <code>python -m platformio run -t uploadfs</code> with the board plugged in.</li>
           <li>On a Raspberry Pi: put them in <code>/etc/shelfeye/shelfeye.env</code> and restart ShelfEye.</li>
-          <li>The camera shows as Online here once it connects (within a minute or two).</li>
+          <li>The node shows as Online here once it connects (within a minute or two).</li>
         </ol>
         <p className="key-warning small">
-          <AlertIcon size={15} /> This key is shown only now. If it&apos;s lost, make a new one from the camera&apos;s card.
-          Keep it private: anyone with it can send data as this camera.
+          <AlertIcon size={15} /> This key is shown only now. If it&apos;s lost, make a new one from the node&apos;s card.
+          Keep it private because it lets the board send data as this node.
         </p>
       </div>
     </section>
@@ -69,7 +69,7 @@ function AddCameraForm({ nodeId, onAdded, onCancel }: {
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
-    if (!name.trim()) return setError("Please give the camera a name, such as the shelf it watches.");
+    if (!name.trim()) return setError("Please give the node a name, such as the shelf it watches.");
     setBusy(true);
     setError("");
     try {
@@ -87,7 +87,7 @@ function AddCameraForm({ nodeId, onAdded, onCancel }: {
     <section className="card">
       <div className="card-head">
         <div>
-          <h2>{nodeId ? `Set up a key for ${nodeId}` : "Set up a camera by hand"}</h2>
+          <h2>{nodeId ? `Set up a key for ${nodeId}` : "Set up a node by hand"}</h2>
           <p>
             {nodeId
               ? "This gives the board its own key. Until the key is on the board, it stops sending."
@@ -105,7 +105,7 @@ function AddCameraForm({ nodeId, onAdded, onCancel }: {
           </div>
           <div className="key-actions">
             <button className="btn btn-primary" type="submit" disabled={busy}>
-              <PlusIcon size={16} /> {busy ? "Adding…" : "Add camera"}
+              <PlusIcon size={16} /> {busy ? "Adding…" : "Add node"}
             </button>
             <button className="btn btn-ghost" type="button" disabled={busy} onClick={onCancel}>Cancel</button>
           </div>
@@ -122,7 +122,6 @@ function CameraCard({ node, onLive, onKey, onAdd }: {
   onAdd: () => void;
 }) {
   const { data, refresh } = useShelfEye();
-  const shelfName = useShelfName();
   const [renaming, setRenaming] = useState(false);
   const [name, setName] = useState(node.name);
   const [confirm, setConfirm] = useState<"" | "key" | "remove">("");
@@ -148,10 +147,8 @@ function CameraCard({ node, onLive, onKey, onAdd }: {
   const low = products.filter((r) => r.count <= LOW_STOCK).length;
   const ok = isReporting(node);
   const shelf = data?.shelves.find((s) => s.node_id === node.node_id)?.name ?? "";
-  // "Camera 1", plus its name when it has been given one (not just its ID).
-  const label = cameraLabel(node);
-  const given = node.name && node.name !== node.node_id ? node.name : shelfName(node.node_id);
-  const title = given && given !== node.node_id ? `${label} · ${given}` : label;
+  const label = nodeLabel(node);
+  const customName = node.name !== node.node_id && node.name !== label && node.name !== shelf ? node.name : "";
 
   async function run(action: () => Promise<unknown>) {
     setBusy(true);
@@ -178,21 +175,19 @@ function CameraCard({ node, onLive, onKey, onAdd }: {
               e.preventDefault();
               if (name.trim()) run(() => renameCamera(node.node_id, name.trim()));
             }}>
-              <input className="input" aria-label="Camera name" value={name} maxLength={60} autoFocus disabled={busy}
+              <input className="input" aria-label="Node name" value={name} maxLength={60} autoFocus disabled={busy}
                      onChange={(e) => setName(e.target.value)}
                      onKeyDown={(e) => e.key === "Escape" && setRenaming(false)} />
               <button className="btn btn-primary" type="submit" disabled={busy || !name.trim()}>Save</button>
             </form>
           ) : (
             <div className="camera-name">
-              {title}
+              {label}
               {isNew && <span className="new-badge" title={`Added itself ${timeAgo(node.added_at)}`}>New</span>}
             </div>
           )}
-          <div className="row-sub">
-            Camera ID <code>{node.node_id}</code>
-            {shelf && shelf !== title && <> · Shelf: {shelf}</>}
-          </div>
+          {customName && <div className="row-sub">{customName}</div>}
+          {shelf && <div className="row-sub">Shelf {shelf}</div>}
           <div className="camera-status">
             <span className={`dot ${ok ? "" : "stale"}`} />
             {!node.last_contact ? "Offline · waiting for it to connect" : ok ? "Online" : <>Offline · last seen {timeAgo(node.last_contact)}</>}
@@ -205,8 +200,8 @@ function CameraCard({ node, onLive, onKey, onAdd }: {
         <p className="camera-warning">
           <AlertIcon size={15} />
           <span>
-            Two boards are using this camera ID ({node.board_clash.join(" and ")}), so their counts mix.
-            Add a camera for the other board and give it its own ID and key.
+            Two boards are using this node ID ({node.board_clash.join(" and ")}), so their counts mix.
+            Add a node for the other board and give it its own ID and key.
           </span>
         </p>
       )}
@@ -223,7 +218,7 @@ function CameraCard({ node, onLive, onKey, onAdd }: {
 
       <div className="camera-count">
         <button className="btn btn-soft" disabled={counting} onClick={askToCount}
-                title="Sends a pick event: the camera takes a photo and counts straight away">
+                title="Ask this node to take a photo and count now">
           {counting ? "Sending…" : "Count now"}
         </button>
         <span className="small muted">
@@ -238,7 +233,7 @@ function CameraCard({ node, onLive, onKey, onAdd }: {
       {node.live_view && ok ? (
         <button className="btn btn-primary" onClick={onLive}><VideoIcon size={16} /> Open live view</button>
       ) : (
-        <button className="btn" disabled title="The camera is offline, live view is turned off on it, or it runs older ShelfEye software">
+        <button className="btn" disabled title="The node is offline, live view is turned off on it, or it runs older ShelfEye software">
           Live view unavailable
         </button>
       )}
@@ -268,7 +263,7 @@ function CameraCard({ node, onLive, onKey, onAdd }: {
           ) : confirm === "remove" ? (
             <>
               <span className="small">
-                Remove this camera and its current counts and photos? Past activity stays. If the board is still
+                Remove this node and its current counts and photos? Past activity stays. If the board is still
                 switched on, it adds itself again.
               </span>
               <button className="btn btn-danger" disabled={busy} onClick={() => run(() => removeCamera(node.node_id))}>Remove</button>
@@ -287,13 +282,13 @@ function CameraCard({ node, onLive, onKey, onAdd }: {
   );
 }
 
-export default function CamerasPage() {
+export default function NodesPage() {
   const { data } = useShelfEye();
   const [liveNode, setLiveNode] = useState<string | null>(null);
   const [adding, setAdding] = useState<string | null>(null); // null = closed, "" = new camera, else that board's ID
   const [shownKey, setShownKey] = useState<CameraKey | null>(null);
 
-  if (!data) return <div className="card empty">Loading cameras…</div>;
+  if (!data) return <div className="card empty">Loading nodes…</div>;
 
   function startAdding(nodeId: string) {
     setShownKey(null);
@@ -314,7 +309,7 @@ export default function CamerasPage() {
 
       {!data.nodes.length ? (
         <div className="card">
-          <EmptyState icon={<CameraIcon />} title="No cameras yet">
+          <EmptyState icon={<CameraIcon />} title="No nodes yet">
             Switch on a board with ShelfEye on it, connected to Wi-Fi. It adds itself and shows up here within a minute.
           </EmptyState>
         </div>
