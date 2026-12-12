@@ -150,6 +150,7 @@ Errors: `400`: the link is invalid, expired or used, or the password is too shor
 | GET | `/api/inventory` | Login | Current count of every product |
 | GET | `/api/events` | Login | History of stock changes |
 | GET | `/api/nodes` | Login | Every camera and its status |
+| PATCH | `/api/nodes/{node_id}/inventory/name` | Login | Correct the name of one inventory row |
 
 ### GET `/api/inventory`
 ```json
@@ -160,6 +161,11 @@ Errors: `400`: the link is invalid, expired or used, or the password is too shor
 ```
 - One row per product per camera.
 - The dashboard treats a count of 2 or fewer as **Low** and 0 as **Out**. The API returns plain counts.
+- `source_name` identifies the original inventory row. `name` is the display name after any staff correction. `name_corrected` marks a staff correction, and `name_reference` links to a published name match when available. Camera label text is an observation.
+
+### PATCH `/api/nodes/{node_id}/inventory/name`
+
+Send `{"source_name": "<from GET /api/inventory>", "name": "Epilim"}` to edit only the product name. The response contains the updated row with its existing count and count timestamp. ShelfEye remembers the correction for that node and applies it to future exact matches of the original name or captured label. A missing row returns `404`. A name already used by another product on the node returns `409`.
 
 ### GET `/api/events?limit=50`
 Newest first. `limit` is 1–500, default 50.
@@ -667,6 +673,7 @@ Request: `{"id": "<wifi id>", "ok": true, "ssid": "Pharmacy-WiFi", "error": ""}`
 | 46 | GET | `/api/nodes/{node_id}/video-count` | Device (camera key) |
 | 47 | PUT | `/api/nodes/{node_id}/video-count/{pick_id}` | Device (camera key) |
 | 48 | POST | `/api/nodes/{node_id}/video-count/{pick_id}/failed` | Device (camera key) |
+| 49 | PATCH | `/api/nodes/{node_id}/inventory/name` | Login |
 
 ## 16. Dashboard and server routes
 
@@ -751,3 +758,5 @@ The relay sends its dedicated camera key with each request.
 | POST | `/video-count/{pick_id}/failed` | Marks the queued request failed when the relay could not capture a fresh frame. |
 
 The dashboard reads `video_count` from `GET /api/nodes`. Its status is `queued`, `processing`, `complete` or `failed`. Successful counts save the JPEG and reading under `pick-{pick_id}`. Each visible box counts as one unit. Dosage and pack size do not split the product total. If capture or image analysis fails, the prior inventory stays visible. Counting uses the backend's `OPENAI_API_KEY` and the optional `SHELFEYE_VIDEO_COUNT_MODEL` setting.
+
+The server checks detected names against [DailyMed](https://dailymed.nlm.nih.gov/dailymed/webservices-help/v2/drugnames_api.cfm) for exact matches and links to [published Epilim product information](https://www.medicines.org.uk/emc/product/3987/smpc) for the Epilim brand. A reference supports the spelling of the medicine name. Local registration can be checked separately in the [Ghana FDA Products Register](https://verifypermit.fdaghana.gov.gh/publicsearch).

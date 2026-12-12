@@ -25,6 +25,9 @@ function Icon({ size = 18, children, ...props }: IconProps) {
 export const OverviewIcon = (p: IconProps) => (
   <Icon {...p}><rect x="3" y="3" width="7" height="9" rx="1.5" /><rect x="14" y="3" width="7" height="5" rx="1.5" /><rect x="14" y="12" width="7" height="9" rx="1.5" /><rect x="3" y="16" width="7" height="5" rx="1.5" /></Icon>
 );
+export const PencilIcon = (p: IconProps) => (
+  <Icon {...p}><path d="m16 3 5 5-12 12-6 1 1-6zM13 6l5 5" /></Icon>
+);
 export const BoxIcon = (p: IconProps) => (
   <Icon {...p}><path d="M21 8 12 3 3 8v8l9 5 9-5V8z" /><path d="m3 8 9 5 9-5" /><path d="M12 13v8" /></Icon>
 );

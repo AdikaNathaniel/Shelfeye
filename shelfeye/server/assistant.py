@@ -15,6 +15,7 @@ import env  # noqa: F401  (loads server/.env before any setting is read)
 from auth import current_user
 from cameras import board_clash, is_online, last_contact
 from db import database
+from inventory_names import ProductNames
 from settings import read_settings
 from wifi import wifi_update_status
 
@@ -108,11 +109,13 @@ def _application_context(db):
     shelves = list(db.shelves.find({}, {"_id": 0, "name": 1, "node_id": 1}))
     names = {row["node_id"]: row["name"] for row in shelves if row.get("node_id")}
     numbers = _node_numbers(db)
+    products = ProductNames(db)
     return {
         "as_of_utc": _now().isoformat(timespec="seconds"),
         "nodes": _node_statuses(db, names, numbers),
         "inventory": [
-            {**row, "node": _node_label(row["node_id"], numbers)}
+            {**row, "name": products.display(row["node_id"], row["name"]),
+             "node": _node_label(row["node_id"], numbers)}
             for row in db.inventory.find({}, {
                 "_id": 0, "node_id": 1, "name": 1, "count": 1, "updated_at": 1,
             }).sort([("node_id", 1), ("name", 1)])

@@ -16,6 +16,7 @@ Collections:
   removals   {_id, node_id, reading_id, name, taken, previous, current, captured_at, seen, ...}
   marks      {_id, node_id, reading_id, box, label, captured_at, seen, ...}     red marks on the photo
   inventory  {node_id, name, count, label_text, updated_at}      latest count per product
+  product_names {node_id, source_name, name, aliases, labels}   staff-confirmed display names
   events     {_id: "<reading_id>:<name>", node_id, name, previous, current, delta, captured_at}
   shelves    {_id, name, name_key, node_id, created_at}
   settings   {_id: key, value}
@@ -58,6 +59,7 @@ def _create_indexes(db):
     db.password_resets.create_index("expires_at", expireAfterSeconds=0)
     db.password_resets.create_index("user_id")
     db.inventory.create_index([("node_id", ASCENDING), ("name", ASCENDING)], unique=True)
+    db.product_names.create_index([("node_id", ASCENDING), ("source_name", ASCENDING)], unique=True)
     db.events.create_index([("captured_at", DESCENDING)])
     # Shelf view: the latest photo per camera, and unseen "taken" removals and marks.
     db.photos.create_index([("node_id", ASCENDING), ("captured_at", DESCENDING)])

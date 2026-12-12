@@ -6,6 +6,9 @@ export type InventoryRow = {
   name: string;
   count: number;
   label_text: string;
+  source_name?: string;
+  name_corrected?: boolean;
+  name_reference?: string | null;
   updated_at: string;
 };
 
@@ -219,6 +222,9 @@ export const sendChat = (messages: ChatMessage[]) =>
   postJson<{ reply: string }>("/api/assistant/chat", { messages }).then((r) => r.reply);
 
 export const fetchMe = () => getJson<User>("/api/auth/me");
+export const correctInventoryName = (row: InventoryRow, name: string) =>
+  sendJson<InventoryRow>("PATCH", `/api/nodes/${encodeURIComponent(row.node_id)}/inventory/name`,
+    { source_name: row.source_name ?? row.name, name });
 export const login = (email: string, password: string) => postJson<User>("/api/auth/login", { email, password });
 export const register = (name: string, email: string, password: string) =>
   postJson<User>("/api/auth/register", { name, email, password });

@@ -2,8 +2,9 @@
 
 import Link from "next/link";
 import { useState } from "react";
-import { InventoryRow, LOW_STOCK, Shelf, ShelfNode, StockLevel, nodeLabel, stockLevel, timeAgo } from "@/lib/api";
-import { BoxIcon, CameraIcon, SearchIcon } from "./Icons";
+import { InventoryRow, LOW_STOCK, Shelf, ShelfNode, StockLevel, correctInventoryName, nodeLabel, stockLevel, timeAgo } from "@/lib/api";
+import { useShelfEye } from "./DataProvider";
+import { BoxIcon, CameraIcon, PencilIcon, SearchIcon } from "./Icons";
 import { EmptyState, StockPill } from "./ui";
 
 type Filter = "all" | "low" | "out";
@@ -41,6 +42,57 @@ function groupRows(rows: InventoryRow[], shelves: Shelf[], nodes: ShelfNode[]): 
   return groups.concat(shelves.filter((shelf) => !shelf.node_id).map((shelf) => ({
     key: `shelf-${shelf.id}`, name: shelf.name, nodeId: null, rows: [],
   })));
+}
+
+function ProductName({ row }: { row: InventoryRow }) {
+  const { refresh } = useShelfEye();
+  const [draft, setDraft] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+
+  async function save(event: React.FormEvent) {
+    event.preventDefault();
+    if (!draft?.trim()) return;
+    setBusy(true);
+    setError("");
+    try {
+      await correctInventoryName(row, draft.trim());
+      setDraft(null);
+      await refresh().catch(() => {});
+    } catch (error) {
+      setError(error instanceof Error ? error.message : "Unable to save the product name.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return draft === null ? (
+    <>
+      <div className="product-name-row">
+        <span className="product-name">{row.name}</span>
+        <button type="button" className="icon-btn" title="Edit product name"
+          aria-label={`Edit name for ${row.name}`} onClick={() => setDraft(row.name)} disabled={busy}>
+          <PencilIcon size={15} />
+        </button>
+      </div>
+      {row.name_reference && (
+        <a className="link product-label" href={row.name_reference} target="_blank" rel="noopener noreferrer">Name reference</a>
+      )}
+      {!row.name_corrected && !row.name_reference && row.label_text && row.label_text !== row.name && (
+        <div className="product-label">Unverified camera text · {row.label_text}</div>
+      )}
+    </>
+  ) : (
+    <form className="product-name-edit" onSubmit={save}>
+      <input className="input" value={draft} onChange={(event) => setDraft(event.target.value)}
+        aria-label="Product name" maxLength={160} autoFocus disabled={busy} />
+      <button className="btn btn-soft btn-small" type="submit" disabled={busy || !draft.trim()}>
+        {busy ? "Saving…" : "Save"}
+      </button>
+      <button className="btn btn-ghost btn-small" type="button" disabled={busy} onClick={() => { setDraft(null); setError(""); }}>Cancel</button>
+      {error && <span className="product-label" role="alert">{error}</span>}
+    </form>
+  );
 }
 
 function ShelfSection({ group, visible }: { group: Group; visible: InventoryRow[] }) {
@@ -81,10 +133,9 @@ function ShelfSection({ group, visible }: { group: Group; visible: InventoryRow[
             </thead>
             <tbody>
               {visible.map((r) => (
-                <tr key={`${r.node_id}/${r.name}`}>
+                <tr key={`${r.node_id}/${r.source_name ?? r.name}`}>
                   <td className="product">
-                    <div className="product-name">{r.name}</div>
-                    {r.label_text && r.label_text !== r.name && <div className="product-label">Label: {r.label_text}</div>}
+                    <ProductName row={r} />
                   </td>
                   <td><StockPill level={stockLevel(r.count)} /></td>
                   <td className="num">{r.count}</td>

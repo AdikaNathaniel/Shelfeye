@@ -21,6 +21,7 @@ from db import api_doc, database
 from camera_numbers import CameraNumberPaths, make_sure_numbered, numbers_for
 from firewall import router as firewall_router
 from live import router as live_router
+from inventory_names import ProductNames, router as inventory_names_router
 from picks import router as picks_router, take_pending
 from wifi import device_router as wifi_device_router, router as wifi_router, take_for_board as take_wifi
 from password_reset import router as password_reset_router
@@ -59,6 +60,7 @@ app.include_router(assistant_router)
 app.include_router(snapshots_router)
 app.include_router(readings_router)
 app.include_router(video_counts_router)
+app.include_router(inventory_names_router)
 
 
 @app.middleware("http")
@@ -125,8 +127,10 @@ def post_heartbeat(node_id: str, heartbeat: Heartbeat, authorization: str = Head
 
 @app.get("/api/inventory", dependencies=[Depends(current_user)])
 def get_inventory():
-    rows = database().inventory.find().sort([("node_id", ASCENDING), ("name", ASCENDING)])
-    return [api_doc(row) for row in rows]
+    db = database()
+    names = ProductNames(db)
+    rows = db.inventory.find().sort([("node_id", ASCENDING), ("name", ASCENDING)])
+    return [names.inventory_row(row) for row in rows]
 
 
 @app.get("/api/events", dependencies=[Depends(current_user)])

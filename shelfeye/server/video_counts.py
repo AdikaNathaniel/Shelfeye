@@ -12,7 +12,9 @@ from pydantic import BaseModel
 
 from cameras import check_camera
 from db import database
-from readings import Change, Item, Reading, save_reading
+from inventory_names import ProductNames
+from medicine_reference import medicine_references
+from readings import Change, Item, Reading, normalize_items, save_reading
 from request_limits import read_limited_body
 from snapshots import save_photo
 
@@ -147,14 +149,17 @@ def process_frame(db, node_id, pick_id, frame):
         raise HTTPException(status_code=404, detail="Count request not found")
 
     previous = {row["name"]: row for row in db.inventory.find({"node_id": node_id})}
+    names = ProductNames(db, node_id)
     try:
-        items = analyze_frame(frame, list(previous))
+        items = analyze_frame(frame, [names.display(node_id, name) for name in previous])
     except Exception as error:
         log.warning("Video count %s failed (%s)", pick_id, type(error).__name__)
         db.nodes.update_one(job, {"$set": {"video_count.status": "failed",
                                            "video_count.message": "Could not count the shelf image. Try again."}})
         return {"status": "failed"}
 
+    items = normalize_items(node_id, items.values(), names)
+    references = medicine_references([name for name in items if (node_id, name) not in names.corrections])
     # Keep previously known products visible at zero when they leave the shelf.
     for name, old in previous.items():
         items.setdefault(name, Item(name=name, count=0, label_text=old.get("label_text", "")))
@@ -166,6 +171,6 @@ def process_frame(db, node_id, pick_id, frame):
     captured_at = now.isoformat()
     reading = Reading(reading_id=f"pick-{pick_id}", captured_at=captured_at, items=list(items.values()), changes=changes)
     save_photo(db, node_id, reading.reading_id, frame, captured_at)
-    save_reading(db, node_id, reading)
+    save_reading(db, node_id, reading, references)
     db.nodes.update_one(job, {"$set": {"video_count.status": "complete"}})
     return {"status": "complete"}

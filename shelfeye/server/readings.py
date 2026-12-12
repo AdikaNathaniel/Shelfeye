@@ -7,6 +7,7 @@ from pymongo import UpdateOne
 
 from cameras import check_camera
 from db import database
+from inventory_names import ProductNames
 from snapshots import record_reading
 
 router = APIRouter(prefix="/api/nodes/{node_id}")
@@ -48,12 +49,39 @@ def post_reading(node_id: str, reading: Reading, authorization: str = Header("")
     return save_reading(database(), node_id, reading)
 
 
-def save_reading(db, node_id, reading):
+def normalize_items(node_id, items, names):
+    normalized = {}
+    for item in items:
+        source = names.resolve(node_id, item.name, item.label_text)
+        if source in normalized:
+            normalized[source].count += item.count
+        else:
+            normalized[source] = item.model_copy(update={"name": source})
+    return normalized
+
+
+def save_reading(db, node_id, reading, references=None):
     existing = db.readings.find_one({"_id": reading.reading_id}, {"node_id": 1, "received_at": 1})
     if existing and existing.get("node_id") not in (None, node_id):
         raise HTTPException(status_code=409, detail="Reading already belongs to another node")
     if existing and existing.get("received_at"):
         return {"status": "duplicate"}  # device retried a reading we already have
+    corrections = ProductNames(db, node_id)
+    input_items = {item.name: item for item in reading.items}
+    items = normalize_items(node_id, reading.items, corrections)
+    by_name = {}
+    for change in reading.changes:
+        item = input_items.get(change.name)
+        source = corrections.resolve(node_id, change.name, item.label_text if item else "")
+        if source in by_name:
+            aggregate = by_name[source]
+            aggregate.previous += change.previous
+            aggregate.current += change.current
+            aggregate.delta += change.delta
+        else:
+            by_name[source] = change.model_copy(update={"name": source})
+    reading = reading.model_copy(update={"items": list(items.values()), "changes": list(by_name.values())})
+    references = references or {}
 
     # Every write below can safely be repeated, so if one fails part-way the
     # device just sends the reading again and it completes.
@@ -63,7 +91,8 @@ def save_reading(db, node_id, reading):
         db.inventory.bulk_write([
             UpdateOne(
                 {"node_id": node_id, "name": i.name},
-                {"$set": {"count": i.count, "label_text": i.label_text, "updated_at": reading.captured_at}},
+                {"$set": {"count": i.count, "label_text": i.label_text, "updated_at": reading.captured_at,
+                          **({"name_reference": references[i.name]} if i.name in references else {})}},
                 upsert=True,
             )
             for i in reading.items
