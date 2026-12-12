@@ -241,7 +241,8 @@ def get_shelf_views():
                 shown = photo
                 held = latest is not None and photo["_id"] != latest["_id"]
                 break
-        marks = db.marks.find({"node_id": node_id, "seen": False}).sort("captured_at", DESCENDING)
+        # Coordinates are relative to the photo used to create each mark.
+        marks = db.marks.find({"node_id": node_id, "reading_id": shown["_id"], "seen": False}) if shown else []
         views.append({
             "node_id": node_id,
             "photo": {"reading_id": shown["_id"], "captured_at": shown["captured_at"],

@@ -325,6 +325,7 @@ When a device uploads a count photo, ShelfEye can show it with outlines for boxe
 ```
 - `box` is `[x0, y0, x1, y1]`, each 0–1000 across the photo's width and height. To draw it on an image of width `W` and height `H`, use `x = x0 * W / 1000`, and so on.
 - `photo` is `null` if no photo has been uploaded. When an unseen removal has a photo, the response holds that photo. `newer_photo_waiting` is `true` if a newer upload exists.
+- `marks` contains only outlines for the selected photo. Several outlines can share one removal caption. `removals` still includes all unseen stock changes for the node.
 - The 5 newest photos per camera are kept, plus any photo with unseen marks.
 
 ### POST `/api/nodes/{node_id}/removals/seen`

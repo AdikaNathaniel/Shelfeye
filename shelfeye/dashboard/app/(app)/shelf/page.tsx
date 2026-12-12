@@ -34,6 +34,9 @@ function ShelfCard({ view, label, onSeen }: { view: ShelfViewData; label: string
   const [error, setError] = useState("");
   const taken = view.removals.reduce((sum, r) => sum + r.taken, 0);
   const groups = groupRemovals(view.removals);
+  const captions = Array.from(new Set(view.marks.map((mark) =>
+    `${mark.label} taken at ${timeAndDate(mark.captured_at)}`
+  )));
 
   async function seen() {
     setSaving(true);
@@ -80,17 +83,20 @@ function ShelfCard({ view, label, onSeen }: { view: ShelfViewData; label: string
         {error && <p className="shelf-note error">{error}</p>}
 
         {view.photo ? (
-          <div className="shelf-photo">
-            {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img src={view.photo.url} alt={`Shelf photo from ${label}`} />
-            {view.marks.map((m) => (
-              // Labels stay inside the photo: inside the box at the top edge, right-aligned near the right edge.
-              <div key={m.id} style={boxStyle(m.box)}
-                   className={`shelf-taken${m.box[1] < 80 ? " label-inside" : ""}${m.box[0] > 600 ? " label-right" : ""}`}>
-                <span>{m.label} taken at {timeAndDate(m.captured_at)}</span>
-              </div>
-            ))}
-          </div>
+          <figure className="shelf-figure">
+            <div className="shelf-photo">
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img src={view.photo.url} alt={`Shelf photo from ${label}`} />
+              {view.marks.map((mark) => (
+                <div key={mark.id} style={boxStyle(mark.box)} className="shelf-taken" aria-hidden="true" />
+              ))}
+            </div>
+            {captions.length > 0 && (
+              <figcaption className="shelf-photo-caption">
+                {captions.map((caption) => <div key={caption}>{caption}</div>)}
+              </figcaption>
+            )}
+          </figure>
         ) : (
           <EmptyState icon={<ShelfIcon />} title="No shelf photo yet">
             The camera sends a photo with its next count, after something on the shelf changes or at its regular recount.
