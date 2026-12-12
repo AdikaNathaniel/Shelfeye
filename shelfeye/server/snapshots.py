@@ -20,6 +20,7 @@ Collections:
   marks     {_id: "<reading_id>:m<n>", node_id, reading_id, box, label, captured_at, seen, ...}
                                                                        where, drawn on the photo
 """
+from collections import defaultdict
 from datetime import datetime, timezone
 
 from bson.binary import Binary
@@ -30,7 +31,7 @@ from starlette.concurrency import run_in_threadpool
 
 from auth import current_user
 from cameras import check_camera
-from change_detect import comparison_image, taken_areas
+from change_detect import carry_boxes, comparison_image, taken_areas
 from db import database
 from request_limits import read_limited_body
 
@@ -222,6 +223,46 @@ def get_comparison(reading_id: str):
 
 # ---------- the Shelf view page ----------
 
+def photo_details(photo):
+    return {"reading_id": photo["_id"], "captured_at": photo["captured_at"],
+            "url": f"/api/photos/{photo['_id']}"}
+
+
+def mark_details(mark, box):
+    return {"id": mark["_id"], "box": box, "label": mark["label"], "captured_at": mark["captured_at"]}
+
+
+def unseen_outlines(db, node_id, shown, unseen_readings):
+    """Carry old outlines onto the shown photo, keeping the originals as a fallback."""
+    if shown is None or not unseen_readings:
+        return [], []
+    by_photo = defaultdict(list)
+    criteria = {"node_id": node_id, "seen": False, "reading_id": {"$in": list(unseen_readings)}}
+    for mark in db.marks.find(criteria).sort([("captured_at", DESCENDING), ("_id", 1)]):
+        by_photo[mark["reading_id"]].append(mark)
+    marks = [mark_details(mark, mark["box"]) for mark in by_photo.pop(shown["_id"], [])]
+    earlier = []
+    if not by_photo:
+        return marks, earlier
+
+    target = db.photos.find_one({"_id": shown["_id"], "node_id": node_id}, {"jpeg": 1})
+    target_jpeg = bytes(target["jpeg"]) if target and target.get("jpeg") else None
+    photos = db.photos.find({"_id": {"$in": list(by_photo)}, "node_id": node_id}).sort("captured_at", DESCENDING)
+    for photo in photos:
+        original = by_photo[photo["_id"]]
+        projected = (carry_boxes(bytes(photo["jpeg"]), target_jpeg, [m["box"] for m in original])
+                     if target_jpeg and photo.get("jpeg") else (None,) * len(original))
+        fallback = []
+        for mark, box in zip(original, projected):
+            if box is None:
+                fallback.append(mark_details(mark, mark["box"]))
+            else:
+                marks.append(mark_details(mark, box))
+        if fallback:
+            earlier.append({"photo": photo_details(photo), "marks": fallback})
+    return marks, earlier
+
+
 @router.get("/api/shelf-views", dependencies=[Depends(current_user)])
 def get_shelf_views():
     """Per camera: the photo to show, unseen red marks on it, and what was taken.
@@ -241,15 +282,13 @@ def get_shelf_views():
                 shown = photo
                 held = latest is not None and photo["_id"] != latest["_id"]
                 break
-        # Coordinates are relative to the photo used to create each mark.
-        marks = db.marks.find({"node_id": node_id, "reading_id": shown["_id"], "seen": False}) if shown else []
+        marks, earlier = unseen_outlines(db, node_id, shown, {r["reading_id"] for r in removals})
         views.append({
             "node_id": node_id,
-            "photo": {"reading_id": shown["_id"], "captured_at": shown["captured_at"],
-                      "url": f"/api/photos/{shown['_id']}"} if shown else None,
+            "photo": photo_details(shown) if shown else None,
             "newer_photo_waiting": held,
-            "marks": [{"id": m["_id"], "box": m["box"], "label": m["label"], "captured_at": m["captured_at"]}
-                      for m in marks],
+            "marks": marks,
+            "earlier_removal_photos": earlier,
             "removals": [
                 {"id": r["_id"], "name": r["name"], "taken": r["taken"], "previous": r["previous"],
                  "current": r["current"], "captured_at": r["captured_at"]}

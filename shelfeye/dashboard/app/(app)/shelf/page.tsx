@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { BoxCorners, Removal, ShelfViewData, UnauthorizedError, clockTime, fetchShelfViews, markRemovalsSeen, nodeLabel, timeAgo, timeAndDate } from "@/lib/api";
+import { BoxCorners, MarkedShelfPhoto, Removal, ShelfViewData, UnauthorizedError, clockTime, fetchShelfViews, markRemovalsSeen, nodeLabel, timeAgo, timeAndDate } from "@/lib/api";
 import { useShelfEye } from "@/components/DataProvider";
 import { ArrowDownIcon, CheckIcon, ShelfIcon } from "@/components/Icons";
 import { EmptyState } from "@/components/ui";
@@ -29,15 +29,35 @@ function groupRemovals(removals: Removal[]) {
   return [...groups.values()];
 }
 
+function RemovalPhoto({ photo, marks, alt, showMarks }: MarkedShelfPhoto & { alt: string; showMarks: boolean }) {
+  const captions = Array.from(new Set(marks.map((mark) =>
+    `${mark.label} taken at ${timeAndDate(mark.captured_at)}`
+  )));
+  return (
+    <figure className="shelf-figure">
+      <div className="shelf-photo">
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        <img src={photo.url} alt={alt} />
+        {showMarks && marks.map((mark) => (
+          <div key={mark.id} style={boxStyle(mark.box)} className="shelf-taken" aria-hidden="true" />
+        ))}
+      </div>
+      {captions.length > 0 && (
+        <figcaption className="shelf-photo-caption">
+          {captions.map((caption) => <div key={caption}>{caption}</div>)}
+        </figcaption>
+      )}
+    </figure>
+  );
+}
+
 function ShelfCard({ view, label, onSeen }: { view: ShelfViewData; label: string; onSeen: () => Promise<void> }) {
   const [saving, setSaving] = useState(false);
   const [showMarks, setShowMarks] = useState(true);
   const [error, setError] = useState("");
   const taken = view.removals.reduce((sum, r) => sum + r.taken, 0);
   const groups = groupRemovals(view.removals);
-  const captions = Array.from(new Set(view.marks.map((mark) =>
-    `${mark.label} taken at ${timeAndDate(mark.captured_at)}`
-  )));
+  const earlier = view.earlier_removal_photos ?? [];
 
   async function seen() {
     setSaving(true);
@@ -84,20 +104,7 @@ function ShelfCard({ view, label, onSeen }: { view: ShelfViewData; label: string
         {error && <p className="shelf-note error">{error}</p>}
 
         {view.photo ? (
-          <figure className="shelf-figure">
-            <div className="shelf-photo">
-              {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img src={view.photo.url} alt={`Shelf photo from ${label}`} />
-              {showMarks && view.marks.map((mark) => (
-                <div key={mark.id} style={boxStyle(mark.box)} className="shelf-taken" aria-hidden="true" />
-              ))}
-            </div>
-            {captions.length > 0 && (
-              <figcaption className="shelf-photo-caption">
-                {captions.map((caption) => <div key={caption}>{caption}</div>)}
-              </figcaption>
-            )}
-          </figure>
+          <RemovalPhoto photo={view.photo} marks={view.marks} alt={`Shelf photo from ${label}`} showMarks={showMarks} />
         ) : (
           <EmptyState icon={<ShelfIcon />} title="No shelf photo yet">
             The camera sends a photo with its next count, after something on the shelf changes or at its regular recount.
@@ -106,17 +113,27 @@ function ShelfCard({ view, label, onSeen }: { view: ShelfViewData; label: string
 
         {view.photo && taken > 0 && (
           <div className="shelf-legend">
-            {view.marks.length > 0 && (
+            {(view.marks.length > 0 || earlier.length > 0) && (
               <button type="button" className="btn btn-ghost btn-small" aria-pressed={showMarks}
                 onClick={() => setShowMarks((value) => !value)}>
                 {showMarks ? "Hide removal outlines" : "Show removal outlines"}
               </button>
             )}
-            {view.marks.length === 0 && <span>The spot couldn&apos;t be pinned down (the camera moved or its view changed, or the lighting changed)</span>}
+            {view.marks.length === 0 && earlier.length === 0 && <span>The spot couldn&apos;t be pinned down in this photo.</span>}
             <a className="link" href={`${view.photo.url}/compare`} target="_blank" rel="noopener noreferrer">
               See what the camera compared ↗
             </a>
           </div>
+        )}
+
+        {earlier.length > 0 && (
+          <section className="shelf-earlier-photos" aria-label="Earlier removals">
+            <p className="small muted">These earlier outlines are shown on their original photos because the photos couldn&apos;t be lined up.</p>
+            {earlier.map(({ photo, marks }) => (
+              <RemovalPhoto key={photo.reading_id} photo={photo} marks={marks} showMarks={showMarks}
+                alt={`Earlier shelf photo from ${label}, ${timeAndDate(photo.captured_at)}`} />
+            ))}
+          </section>
         )}
 
         {groups.length > 0 && (

@@ -213,13 +213,17 @@ export type TakenMark = {
   captured_at: string;
 };
 
+export type ShelfPhoto = { reading_id: string; captured_at: string; url: string };
+export type MarkedShelfPhoto = { photo: ShelfPhoto; marks: TakenMark[] };
+
 /** What the Shelf view page shows for one camera. */
 export type ShelfViewData = {
   node_id: string;
-  photo: { reading_id: string; captured_at: string; url: string } | null;
+  photo: ShelfPhoto | null;
   // The photo is held on the one where boxes were taken until someone clicks Seen.
   newer_photo_waiting: boolean;
   marks: TakenMark[];
+  earlier_removal_photos?: MarkedShelfPhoto[];
   removals: Removal[];
 };
 

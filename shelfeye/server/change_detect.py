@@ -24,6 +24,7 @@ dashboard draws them on. Returns nothing when it can't tell (including when the
 two photos don't show the same view), and the caller falls back to the camera's grid.
 """
 import logging
+from functools import lru_cache
 
 log = logging.getLogger("uvicorn.error")
 
@@ -65,6 +66,46 @@ def taken_areas(before_jpeg, after_jpeg, expected=None):
     Returns None if OpenCV isn't available or the photos can't be compared (so the
     caller should fall back), and [] if they were compared but nothing usable changed."""
     return _detect(before_jpeg, after_jpeg, expected)["areas"]
+
+
+def carry_boxes(before_jpeg, after_jpeg, boxes):
+    """Return each outline on the newer photo, or None for an unplaceable outline."""
+    boxes = tuple(tuple(box) for box in boxes)
+    if before_jpeg == after_jpeg:
+        return boxes
+    # Cache the small camera frames normally used by the dashboard's polling.
+    # Larger uploads bypass the cache to keep its memory use bounded.
+    compare = _cached_carried_boxes if max(len(before_jpeg), len(after_jpeg)) <= 256 * 1024 else _carry_boxes
+    return compare(before_jpeg, after_jpeg, boxes)
+
+
+def _carry_boxes(before_jpeg, after_jpeg, boxes):
+    unplaceable = (None,) * len(boxes)
+    try:
+        import cv2
+        import numpy as np
+    except ImportError:
+        return unplaceable
+    try:
+        before, after = _decode(cv2, np, before_jpeg), _decode(cv2, np, after_jpeg)
+        if before is None or after is None:
+            return unplaceable
+        comparison = _align(cv2, np, before, after)
+        if comparison is None:
+            return unplaceable
+        aligned, covered, transform, _ = comparison
+        if _agreement(cv2, np, before, aligned, covered) < MIN_AGREE:
+            return unplaceable
+        h, w = before.shape[:2]
+        rects = [(x0 * w / 1000, y0 * h / 1000, x1 * w / 1000, y1 * h / 1000)
+                 for x0, y0, x1, y1 in boxes]
+        return tuple(tuple(areas[0]) if areas else None for areas in
+                     (_to_after(cv2, np, [rect], transform, after) for rect in rects))
+    except (cv2.error, np.linalg.LinAlgError):
+        return unplaceable
+
+
+_cached_carried_boxes = lru_cache(maxsize=32)(_carry_boxes)
 
 
 def comparison_image(before_jpeg, after_jpeg, expected=None):
