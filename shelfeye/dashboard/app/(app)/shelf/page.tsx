@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { BoxCorners, MarkedShelfPhoto, Removal, ShelfViewData, UnauthorizedError, clockTime, fetchShelfViews, markRemovalsSeen, nodeLabel, timeAgo, timeAndDate } from "@/lib/api";
+import { BoxCorners, MarkedShelfPhoto, Removal, ShelfViewData, TakenMark, UnauthorizedError, clockTime, fetchShelfViews, markRemovalsSeen, nodeLabel, timeAgo, timeAndDate } from "@/lib/api";
 import { useShelfEye } from "@/components/DataProvider";
 import { ArrowDownIcon, CheckIcon, ShelfIcon } from "@/components/Icons";
 import { EmptyState } from "@/components/ui";
@@ -29,41 +29,33 @@ function groupRemovals(removals: Removal[]) {
   return [...groups.values()];
 }
 
+function captionsForMark(mark: TakenMark) {
+  const earlier = mark.earlier_events ?? [];
+  const names = mark.label.split(" / ");
+  // A combined count can name several drugs without identifying their
+  // individual positions. A matching earlier event can name this exact spot.
+  const specific = names.length > 1 && earlier.some((event) => names.includes(event.label));
+  const events = specific ? earlier : [mark, ...earlier];
+  return Array.from(new Set(events
+    .sort((a, b) => b.captured_at.localeCompare(a.captured_at))
+    .map((event) => `${event.label} taken at ${timeAndDate(event.captured_at)}`)));
+}
+
 function RemovalPhoto({ photo, marks, alt, showMarks }: MarkedShelfPhoto & { alt: string; showMarks: boolean }) {
-  const caption = (event: { label: string; captured_at: string }) =>
-    `${event.label} taken at ${timeAndDate(event.captured_at)}`;
-  const onPhoto = new Map<string, string>();
-  for (const mark of marks) {
-    const text = caption(mark);
-    if (!onPhoto.has(text)) onPhoto.set(text, mark.id);
-  }
-  const earlierCaptions = Array.from(new Set(
-    marks.flatMap((mark) => mark.earlier_events ?? [])
-      .sort((a, b) => b.captured_at.localeCompare(a.captured_at))
-      .map(caption)
-      .filter((text) => !onPhoto.has(text))
-  ));
   return (
     <figure className="shelf-figure">
       <div className="shelf-photo">
         {/* eslint-disable-next-line @next/next/no-img-element */}
         <img src={photo.url} alt={alt} />
-        {showMarks && marks.map((mark) => {
-          const text = caption(mark);
-          const showLabel = onPhoto.get(text) === mark.id;
-          return (
-            <div key={mark.id} style={boxStyle(mark.box)} aria-hidden={!showLabel || undefined}
-              className={`shelf-taken${mark.carried ? " shelf-taken-earlier" : ""}${mark.box[1] < 80 ? " label-inside" : ""}${mark.box[0] > 600 ? " label-right" : ""}`}>
-              {showLabel && <span>{text}</span>}
+        {showMarks && marks.map((mark) => (
+          <div key={mark.id} style={boxStyle(mark.box)}
+            className={`shelf-taken${mark.carried ? " shelf-taken-earlier" : ""}${mark.box[1] < 80 ? " label-inside" : ""}${mark.box[0] > 600 ? " label-right" : ""}`}>
+            <div className="shelf-taken-label">
+              {captionsForMark(mark).map((text) => <div key={text}>{text}</div>)}
             </div>
-          );
-        })}
+          </div>
+        ))}
       </div>
-      {earlierCaptions.length > 0 && (
-        <figcaption className="shelf-photo-caption">
-          {earlierCaptions.map((text) => <div key={text}>{text}</div>)}
-        </figcaption>
-      )}
     </figure>
   );
 }
