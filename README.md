@@ -2,7 +2,7 @@
 
 **Camera-based stock checks for pharmacy shelves.** ShelfEye counts visible products, records stock changes, and shows staff which shelves need attention.
 
-<img src="Shelfeye.jpg" alt="Pharmacy aisle with stocked shelves on both sides" width="760">
+<img src="shelfeye/Shelfeye.jpg" alt="Pharmacy aisle with stocked shelves on both sides" width="760">
 
 ## The problem
 
@@ -24,17 +24,17 @@ ShelfEye gives staff a shared view of what's visible on each shelf, when it was 
 
 | Live shelf view | Prototype setup | Assembled hardware |
 | --- | --- | --- |
-| ![ShelfEye live view showing medicine boxes on a shelf](images/ESP32_2MP-Cam.png) | ![ShelfEye prototype setup with camera boards and a Raspberry Pi](images/Setup_Image_1.jpg) | ![Assembled ShelfEye hardware](images/Component-Built.jpg) |
+| ![ShelfEye live view showing medicine boxes on a shelf](shelfeye/images/ESP32_2MP-Cam.png) | ![ShelfEye prototype setup with camera boards and a Raspberry Pi](shelfeye/images/Setup_Image_1.jpg) | ![Assembled ShelfEye hardware](shelfeye/images/Component-Built.jpg) |
 
 | Camera enclosure | Front casing | Back casing |
 | --- | --- | --- |
-| ![Render of the ShelfEye camera enclosure](images/casing.png) | ![Front of the ShelfEye camera casing](images/Front_Casing.png) | ![Back of the ShelfEye camera casing](images/Back_Casing.png) |
+| ![Render of the ShelfEye camera enclosure](shelfeye/images/casing.png) | ![Front of the ShelfEye camera casing](shelfeye/images/Front_Casing.png) | ![Back of the ShelfEye camera casing](shelfeye/images/Back_Casing.png) |
 
 **Component breakdown**
 
-![Itemized view of the ShelfEye components](images/Itemized.png)
+![Itemized view of the ShelfEye components](shelfeye/images/Itemized.png)
 
-[Browse project images](images/).
+[Browse project images](shelfeye/images/).
 
 ## How it works
 
@@ -60,20 +60,20 @@ A camera can only count products it can see. ShelfEye works best with steady mou
 
 - **ESP32-S3** firmware supports the DFRobot and generic camera-board profiles. It handles shelf counting and live view, with pick-triggered counts on supported configurations.
 - **Raspberry Pi** runs a Python camera client with automatic counts and live view.
-- **iWFCam** uses a relay on the same local network. The [Node-13 integration](device/iwfcam-rtsp-main/README.md) includes the Pi relay and the optional local RTSP bridge.
+- **iWFCam** uses a relay on the same local network. The [Node-13 integration](shelfeye/device/iwfcam-rtsp-main/README.md) includes the Pi relay and the optional local RTSP bridge.
 - **FastAPI and MongoDB** handle the API, camera enrollment, accounts, inventory, and activity. **Next.js** serves the dashboard.
 
 ## Run it locally
 
-Start MongoDB and follow the [backend setup](server/README.md#local-startup). In a separate PowerShell window, start the dashboard from the ShelfEye folder:
+Start MongoDB and follow the [backend setup](shelfeye/server/README.md#local-startup). In a separate PowerShell window, start the dashboard from the repository root:
 
 ```powershell
-cd dashboard
+cd shelfeye/dashboard
 npm ci
 npm run dev
 ```
 
-Open `http://localhost:3000`. For a backend running at another address, set `SHELFEYE_API_URL` using [the dashboard environment example](dashboard/.env.example).
+Open `http://localhost:3000`. For a backend running at another address, set `SHELFEYE_API_URL` using [the dashboard environment example](shelfeye/dashboard/.env.example).
 
 Keep deployments private until you restrict registration and device-management permissions. Use environment files or your hosting platform's secret settings for credentials.
 
@@ -81,21 +81,21 @@ Keep deployments private until you restrict registration and device-management p
 
 | Path | Where it runs or is used |
 |---|---|
-| [`server/`](server/README.md) | **Render.** Complete FastAPI backend, including dependencies, MongoDB integration, model files, and the firewall policy API. |
-| [`dashboard/`](dashboard/) | **Vercel.** Next.js web dashboard and the API proxy to Render. |
-| [`device/esp32s3/`](device/esp32s3/README.md) | **ESP32-S3 boards.** Camera firmware and flashing tools. |
-| [`device/shelfeye_device/`](device/shelfeye_device/) | **Raspberry Pi.** ShelfEye counting client and optional iWFCam RTSP relay. |
-| [`device/iwfcam-rtsp-main/`](device/iwfcam-rtsp-main/README.md) | **Local camera network.** Node-13 Pi relay, Go RTSP bridge, and original iWFCam references. |
-| [`device/firewall-service/`](device/firewall-service/README.md) | **Windows hotspot PC.** Applies the approved firewall rule and reports its state to Render. |
-| [`documentation/`](documentation/) | API reference, startup guides, and test reports. |
-| [`images/`](images/) and [`Casing/`](../Casing/) | ShelfEye hardware images and enclosure designs. |
+| [`shelfeye/server/`](shelfeye/server/README.md) | **Render.** Complete FastAPI backend, including dependencies, MongoDB integration, model files, and the firewall policy API. |
+| [`shelfeye/dashboard/`](shelfeye/dashboard/) | **Vercel.** Next.js web dashboard and the API proxy to Render. |
+| [`shelfeye/device/esp32s3/`](shelfeye/device/esp32s3/README.md) | **ESP32-S3 boards.** Camera firmware and flashing tools. |
+| [`shelfeye/device/shelfeye_device/`](shelfeye/device/shelfeye_device/) | **Raspberry Pi.** ShelfEye counting client and optional iWFCam RTSP relay. |
+| [`shelfeye/device/iwfcam-rtsp-main/`](shelfeye/device/iwfcam-rtsp-main/README.md) | **Local camera network.** Node-13 Pi relay, Go RTSP bridge, and original iWFCam references. |
+| [`shelfeye/device/firewall-service/`](shelfeye/device/firewall-service/README.md) | **Windows hotspot PC.** Applies the approved firewall rule and reports its state to Render. |
+| [`shelfeye/documentation/`](shelfeye/documentation/) | API reference, startup guides, and test reports. |
+| [`shelfeye/images/`](shelfeye/images/) and [`Casing/`](Casing/) | ShelfEye hardware images and enclosure designs. |
 
-Use the [Render configuration reference](server/README.md#render-configuration-reference) for the backend root directory, build command, and start command.
+Use the [Render configuration reference](shelfeye/server/README.md#render-configuration-reference) for the backend root directory, build command, and start command.
 
 ## Documentation
 
-- [API reference](documentation/API.md) and [PDF edition](documentation/ShelfEye_Documentation.pdf)
-- [ESP32-S3 firmware and flashing](device/esp32s3/README.md)
-- [Raspberry Pi setup](documentation/ShelfEye_Raspberry_Pi_Node_12_Setup.pdf)
-- [Why the iWFCam needs a relay](documentation/ShelfEye_iWFCam_Node_13_Relay.md)
-- [Windows firewall startup guide](documentation/ShelfEye_Windows_Firewall_Startup_Guide.md)
+- [API reference](shelfeye/documentation/API.md) and [PDF edition](shelfeye/documentation/ShelfEye_Documentation.pdf)
+- [ESP32-S3 firmware and flashing](shelfeye/device/esp32s3/README.md)
+- [Raspberry Pi setup](shelfeye/documentation/ShelfEye_Raspberry_Pi_Node_12_Setup.pdf)
+- [Why the iWFCam needs a relay](shelfeye/documentation/ShelfEye_iWFCam_Node_13_Relay.md)
+- [Windows firewall startup guide](shelfeye/documentation/ShelfEye_Windows_Firewall_Startup_Guide.md)
