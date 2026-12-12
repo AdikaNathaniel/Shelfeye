@@ -750,4 +750,4 @@ The relay sends its dedicated camera key with each request.
 | PUT | `/video-count/{pick_id}` | Sends one fresh complete JPEG with `Content-Type: image/jpeg`, at most 2 MiB. The backend counts the photo once and returns its status. |
 | POST | `/video-count/{pick_id}/failed` | Marks the queued request failed when the relay could not capture a fresh frame. |
 
-The dashboard reads `video_count` from `GET /api/nodes`. Its status is `queued`, `processing`, `complete` or `failed`. Successful counts save the JPEG and reading under `pick-{pick_id}`. If capture or image analysis fails, the prior inventory stays visible. Counting uses the backend's `OPENAI_API_KEY` and the optional `SHELFEYE_VIDEO_COUNT_MODEL` setting.
+The dashboard reads `video_count` from `GET /api/nodes`. Its status is `queued`, `processing`, `complete` or `failed`. Successful counts save the JPEG and reading under `pick-{pick_id}`. Each visible box counts as one unit. Dosage and pack size do not split the product total. If capture or image analysis fails, the prior inventory stays visible. Counting uses the backend's `OPENAI_API_KEY` and the optional `SHELFEYE_VIDEO_COUNT_MODEL` setting.

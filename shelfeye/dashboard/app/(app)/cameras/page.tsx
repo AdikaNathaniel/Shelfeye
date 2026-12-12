@@ -160,6 +160,7 @@ function CameraCard({ node, onLive, onKey, onAdd }: {
 
   const isNew = node.auto_added && !!node.added_at && Date.now() - new Date(node.added_at).getTime() < 24 * 3600 * 1000;
   const products = (data?.inventory ?? []).filter((r) => r.node_id === node.node_id);
+  const productTotal = node.count_from_video ? products.reduce((sum, product) => sum + product.count, 0) : products.length;
   const low = products.filter((r) => r.count <= LOW_STOCK).length;
   const ok = isReporting(node);
   const shelf = data?.shelves.find((s) => s.node_id === node.node_id)?.name ?? "";
@@ -243,7 +244,7 @@ function CameraCard({ node, onLive, onKey, onAdd }: {
       </div>
 
       <div className="camera-stats">
-        <div className="camera-stat"><div>Products</div><div>{products.length}</div></div>
+        <div className="camera-stat"><div>{node.count_from_video ? "Units counted" : "Products"}</div><div>{productTotal}</div></div>
         <div className="camera-stat"><div>Need restocking</div><div style={{ color: low ? "var(--out)" : undefined }}>{low}</div></div>
       </div>
       {node.live_view && ok ? (
