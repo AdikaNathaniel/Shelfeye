@@ -33,6 +33,7 @@ from auth import current_user
 from cameras import check_camera
 from change_detect import carry_boxes, comparison_image, taken_areas
 from db import database
+from inventory_names import NAMED_PRODUCTS, is_unidentified
 from request_limits import read_limited_body
 
 router = APIRouter()
@@ -273,7 +274,10 @@ def unseen_outlines(db, node_id, shown, unseen_readings):
     by_photo = defaultdict(list)
     criteria = {"node_id": node_id, "seen": False, "reading_id": {"$in": list(unseen_readings)}}
     for mark in db.marks.find(criteria).sort([("captured_at", DESCENDING), ("_id", 1)]):
-        by_photo[mark["reading_id"]].append(mark)
+        parts = (part.strip() for part in mark["label"].split("/"))
+        label = " / ".join(part for part in parts if part and not is_unidentified(part))
+        if label:
+            by_photo[mark["reading_id"]].append({**mark, "label": label})
     marks = [(shown["_id"], mark_details(mark, mark["box"])) for mark in by_photo.pop(shown["_id"], [])]
     earlier = []
     if not by_photo:
@@ -307,7 +311,8 @@ def get_shelf_views():
     node_ids = set(db.nodes.distinct("_id")) | set(db.photos.distinct("node_id"))
     views = []
     for node_id in sorted(node_ids):
-        removals = list(db.removals.find({"node_id": node_id, "seen": False}).sort("captured_at", DESCENDING))
+        removals = list(db.removals.find({"node_id": node_id, "seen": False, "name": NAMED_PRODUCTS})
+                        .sort("captured_at", DESCENDING))
         latest = db.photos.find_one({"node_id": node_id}, {"jpeg": 0}, sort=[("captured_at", DESCENDING)])
         shown, held = latest, False
         for removal in removals:  # newest first; fall back if its photo didn't arrive

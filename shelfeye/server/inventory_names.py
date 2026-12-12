@@ -10,6 +10,12 @@ from auth import current_user
 from db import api_doc, database
 
 router = APIRouter(prefix="/api/nodes/{node_id}/inventory")
+UNIDENTIFIED_PACKAGE = re.compile(r"^\s*unidentified[\s_-]+packages?[.!]?\s*$", re.IGNORECASE)
+NAMED_PRODUCTS = {"$not": UNIDENTIFIED_PACKAGE}
+
+
+def is_unidentified(name):
+    return bool(UNIDENTIFIED_PACKAGE.fullmatch(name))
 
 
 def name_key(value):
@@ -29,6 +35,8 @@ class ProductNames:
             self.current_names = {name_key(row["name"]) for row in db.inventory.find(query, {"name": 1})}
         for row in db.product_names.find(query):
             node, source = row["node_id"], row["source_name"]
+            if is_unidentified(source) or is_unidentified(row["name"]):
+                continue
             self.corrections[node, source] = row
             for table, keys in ((self.aliases, row["aliases"]), (self.labels, row.get("labels", []))):
                 for key in keys:
@@ -71,11 +79,11 @@ class NameCorrection(BaseModel):
 def correct_name(node_id: str, body: NameCorrection, user=Depends(current_user)):
     name = " ".join(body.name.split())
     key = name_key(name)
-    if not key:
+    if not key or is_unidentified(name):
         raise HTTPException(status_code=400, detail="Enter a product name")
     db = database()
     item = db.inventory.find_one({"node_id": node_id, "name": body.source_name})
-    if item is None:
+    if item is None or is_unidentified(body.source_name):
         raise HTTPException(status_code=404, detail="This product is no longer listed for the node")
     corrections = ProductNames(db, node_id)
     for row in db.inventory.find({"node_id": node_id, "name": {"$ne": body.source_name}}, {"name": 1}):

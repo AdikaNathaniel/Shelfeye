@@ -7,7 +7,7 @@ from pymongo import UpdateOne
 
 from cameras import check_camera
 from db import database
-from inventory_names import ProductNames
+from inventory_names import ProductNames, is_unidentified
 from snapshots import record_reading
 
 router = APIRouter(prefix="/api/nodes/{node_id}")
@@ -52,6 +52,8 @@ def post_reading(node_id: str, reading: Reading, authorization: str = Header("")
 def normalize_items(node_id, items, names, stable_names=()):
     normalized = {}
     for item in items:
+        if is_unidentified(item.name):
+            continue
         source = item.name if item.name in stable_names else names.resolve(node_id, item.name, item.label_text)
         if source in normalized:
             normalized[source].count += item.count
@@ -69,8 +71,12 @@ def save_reading(db, node_id, reading, references=None, confirmed_labels=(), sta
     corrections = ProductNames(db, node_id)
     input_items = {item.name: item for item in reading.items}
     items = normalize_items(node_id, reading.items, corrections, stable_names)
+    if reading.items and not items:
+        return {"status": "ok"}  # an unreadable frame is not evidence of empty stock
     by_name = {}
     for change in reading.changes:
+        if is_unidentified(change.name):
+            continue
         item = input_items.get(change.name)
         source = (change.name if change.name in stable_names else
                   corrections.resolve(node_id, change.name, item.label_text if item else ""))

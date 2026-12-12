@@ -21,7 +21,7 @@ from db import api_doc, database
 from camera_numbers import CameraNumberPaths, make_sure_numbered, numbers_for
 from firewall import router as firewall_router
 from live import router as live_router
-from inventory_names import ProductNames, router as inventory_names_router
+from inventory_names import NAMED_PRODUCTS, ProductNames, router as inventory_names_router
 from inventory_search import inventory_matches
 from medicine_reference import chrono_label_reference
 from picks import router as picks_router, take_pending
@@ -134,7 +134,7 @@ def get_inventory():
 
 def inventory_rows(db, query):
     names = ProductNames(db)
-    rows = db.inventory.find(query).sort([("node_id", ASCENDING), ("name", ASCENDING)])
+    rows = db.inventory.find({**query, "name": NAMED_PRODUCTS}).sort([("node_id", ASCENDING), ("name", ASCENDING)])
     for row in rows:
         item = names.inventory_row(row)
         reference = chrono_label_reference(item["name"], item.get("label_text", ""), item.get("label_confirmed", False))
@@ -152,7 +152,8 @@ def search_inventory(response: Response, q: str = Query(min_length=1, max_length
 
 @app.get("/api/events", dependencies=[Depends(current_user)])
 def get_events(limit: int = 50):
-    rows = database().events.find().sort([("captured_at", DESCENDING), ("_id", ASCENDING)]).limit(max(1, min(limit, 500)))
+    rows = (database().events.find({"name": NAMED_PRODUCTS})
+            .sort([("captured_at", DESCENDING), ("_id", ASCENDING)]).limit(max(1, min(limit, 500))))
     return [api_doc(row, id_field="id") for row in rows]
 
 

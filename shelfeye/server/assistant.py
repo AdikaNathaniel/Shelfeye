@@ -15,7 +15,7 @@ import env  # noqa: F401  (loads server/.env before any setting is read)
 from auth import current_user
 from cameras import board_clash, is_online, last_contact
 from db import database
-from inventory_names import ProductNames
+from inventory_names import NAMED_PRODUCTS, ProductNames, is_unidentified
 from settings import read_settings
 from wifi import wifi_update_status
 
@@ -116,7 +116,7 @@ def _application_context(db):
         "inventory": [
             {**row, "name": products.display(row["node_id"], row["name"]),
              "node": _node_label(row["node_id"], numbers)}
-            for row in db.inventory.find({}, {
+            for row in db.inventory.find({"name": NAMED_PRODUCTS}, {
                 "_id": 0, "node_id": 1, "name": 1, "count": 1, "updated_at": 1,
             }).sort([("node_id", 1), ("name", 1)])
         ],
@@ -162,14 +162,14 @@ def tool_node_details(db, node: str) -> dict:
         "recent_pick_times": [
             row["at"] for row in db.picks.find(query, {"_id": 0, "at": 1}).sort("at", -1).limit(10)
         ],
-        "recent_unseen_removals": list(db.removals.find({**query, "seen": False}, {
+        "recent_unseen_removals": list(db.removals.find({**query, "seen": False, "name": NAMED_PRODUCTS}, {
             "_id": 0, "name": 1, "taken": 1, "captured_at": 1,
         }).sort("captured_at", -1).limit(20)),
     }
 
 
 def tool_recent_activity(db, days: float = 1, node: str | None = None):
-    query = {"captured_at": {"$gte": _since(days)}}
+    query = {"captured_at": {"$gte": _since(days)}, "name": NAMED_PRODUCTS}
     if node:
         status = _find_node(db, node)
         if "error" in status:
@@ -186,6 +186,8 @@ def tool_recent_activity(db, days: float = 1, node: str | None = None):
 
 
 def tool_product_history(db, name: str, days: float = 30) -> list:
+    if is_unidentified(name):
+        return []
     names = _shelf_names(db)
     numbers = _node_numbers(db)
     pattern = re.compile(f"^{re.escape(name.strip())}$", re.IGNORECASE)
@@ -199,7 +201,7 @@ def tool_product_history(db, name: str, days: float = 30) -> list:
 
 def tool_top_movers(db, days: float = 7) -> list:
     rows = db.events.aggregate([
-        {"$match": {"captured_at": {"$gte": _since(days)}}},
+        {"$match": {"captured_at": {"$gte": _since(days)}, "name": NAMED_PRODUCTS}},
         {"$group": {
             "_id": "$name",
             "taken": {"$sum": {"$cond": [{"$lt": ["$delta", 0]}, {"$abs": "$delta"}, 0]}},
