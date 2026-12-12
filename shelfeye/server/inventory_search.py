@@ -32,6 +32,15 @@ def inventory_matches(db, query, rows_for):
     if not terms:
         return {"node_ids": [], "shelf_ids": [], "rows": []}
 
+    if terms in (["node"], ["nodes"]):
+        # Match the dashboard's groups, including cameras and shelf assignments
+        # that have not sent an inventory reading yet.
+        rows = list(rows_for({}))
+        registered = set(db.cameras.distinct("_id")) | set(db.nodes.distinct("_id"))
+        assigned = db.shelves.distinct("node_id", {"node_id": {"$type": "string"}})
+        all_nodes = registered | set(assigned) | {row["node_id"] for row in rows}
+        return {"node_ids": sorted(all_nodes), "shelf_ids": [], "rows": rows}
+
     # An exact internal device ID is also direct navigation to that node.
     key = query.lower()
     if any(table.find_one({field: key}, {"_id": 1}) for table, field in (
@@ -42,6 +51,10 @@ def inventory_matches(db, query, rows_for):
     for camera in db.cameras.find({}, {"name": 1}):
         if _matches(terms, camera.get("name") or ""):
             node_ids.add(camera["_id"])
+    if any("node".startswith(term) for term in terms):
+        for node in db.camera_numbers.find({}, {"number": 1}):
+            if _matches(terms, f"Node-{node['number']}"):
+                node_ids.add(node["_id"])
     for shelf in db.shelves.find({}, {"name": 1, "node_id": 1}):
         if _matches(terms, shelf.get("name") or ""):
             if shelf.get("node_id"):

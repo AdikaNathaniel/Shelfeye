@@ -167,7 +167,7 @@ Errors: `400`: the link is invalid, expired or used, or the password is too shor
 
 ### GET `/api/inventory/search?q=...`
 
-Returns `{"node_ids": [], "shelf_ids": [], "rows": []}`. A number such as `13` or a label such as `Node-13` matches the exact permanent node number. An exact internal device ID also selects that node. Text queries match word beginnings in the displayed product name, camera name, or shelf name. Numbers in a product query must match a whole number. The group IDs include matching nodes and unassigned shelves even when they have no inventory rows. The query can contain up to 120 characters.
+Returns `{"node_ids": [], "shelf_ids": [], "rows": []}`. Search `Node` or `Nodes` to list all nodes, including nodes with no products yet. A number such as `13` or a label such as `Node-13` matches the exact permanent node number. An exact internal device ID also selects that node. Text queries match word beginnings in the displayed product name, node label, camera name, or shelf name. Numbers in a product query must match a whole number. The group IDs include matching nodes and unassigned shelves even when they have no inventory rows. The query can contain up to 120 characters.
 
 ### PATCH `/api/nodes/{node_id}/inventory/name`
 

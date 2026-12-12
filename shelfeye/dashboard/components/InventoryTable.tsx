@@ -224,7 +224,7 @@ export default function InventoryTable({ rows, shelves, nodes, loading }: Props)
             <input
               className="input"
               type="search"
-              placeholder="Search by product, shelf, or node number"
+              placeholder="Search products, shelves, or nodes"
               aria-label="Search inventory"
               maxLength={120}
               value={query}
