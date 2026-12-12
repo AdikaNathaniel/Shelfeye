@@ -4,6 +4,7 @@
 export type InventoryRow = {
   node_id: string;
   name: string;
+  display_name?: string;
   count: number;
   label_text: string;
   label_confirmed?: boolean;
@@ -94,8 +95,8 @@ async function errorMessage(response: Response) {
   return response.status >= 500 ? "The ShelfEye server isn't responding. Please try again." : "Please check the form and try again.";
 }
 
-async function getJson<T>(path: string): Promise<T> {
-  const response = await fetch(path, { cache: "no-store" });
+async function getJson<T>(path: string, signal?: AbortSignal): Promise<T> {
+  const response = await fetch(path, { cache: "no-store", signal });
   if (response.status === 401) throw new UnauthorizedError();
   if (!response.ok) throw new Error(`${path} returned ${response.status}`);
   return response.json();
@@ -113,6 +114,13 @@ async function sendJson<T>(method: string, path: string, body?: unknown): Promis
 }
 
 const postJson = <T>(path: string, body?: unknown) => sendJson<T>("POST", path, body);
+
+export type InventorySearch = { node_ids: string[]; shelf_ids: string[]; rows: InventoryRow[] };
+
+export function searchInventory(query: string, signal: AbortSignal) {
+  const params = new URLSearchParams({ q: query });
+  return getJson<InventorySearch>(`/api/inventory/search?${params}`, signal);
+}
 
 export async function fetchDashboard(): Promise<DashboardData> {
   const [inventory, events, nodes, shelves] = await Promise.all([

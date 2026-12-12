@@ -6,7 +6,7 @@ Run with:
 import logging
 from datetime import datetime, timezone
 
-from fastapi import Depends, FastAPI, Header, Request, Response
+from fastapi import Depends, FastAPI, Header, Query, Request, Response
 from fastapi.exception_handlers import request_validation_exception_handler
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
@@ -22,6 +22,7 @@ from camera_numbers import CameraNumberPaths, make_sure_numbered, numbers_for
 from firewall import router as firewall_router
 from live import router as live_router
 from inventory_names import ProductNames, router as inventory_names_router
+from inventory_search import inventory_matches
 from medicine_reference import chrono_label_reference
 from picks import router as picks_router, take_pending
 from wifi import device_router as wifi_device_router, router as wifi_router, take_for_board as take_wifi
@@ -128,17 +129,25 @@ def post_heartbeat(node_id: str, heartbeat: Heartbeat, authorization: str = Head
 
 @app.get("/api/inventory", dependencies=[Depends(current_user)])
 def get_inventory():
-    db = database()
+    return list(inventory_rows(database(), {}))
+
+
+def inventory_rows(db, query):
     names = ProductNames(db)
-    rows = db.inventory.find().sort([("node_id", ASCENDING), ("name", ASCENDING)])
-    result = []
+    rows = db.inventory.find(query).sort([("node_id", ASCENDING), ("name", ASCENDING)])
     for row in rows:
         item = names.inventory_row(row)
         reference = chrono_label_reference(item["name"], item.get("label_text", ""), item.get("label_confirmed", False))
         if reference:
             item["name_reference"] = reference
-        result.append(item)
-    return result
+        yield item
+
+
+@app.get("/api/inventory/search", dependencies=[Depends(current_user)])
+def search_inventory(response: Response, q: str = Query(min_length=1, max_length=120)):
+    db = database()
+    response.headers["Cache-Control"] = "private, no-store"
+    return inventory_matches(db, q, lambda query: inventory_rows(db, query))
 
 
 @app.get("/api/events", dependencies=[Depends(current_user)])

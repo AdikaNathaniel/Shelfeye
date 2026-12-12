@@ -1,8 +1,8 @@
 "use client";
 
 import Link from "next/link";
-import { useState } from "react";
-import { InventoryRow, LOW_STOCK, Shelf, ShelfNode, StockLevel, correctInventoryName, nodeLabel, stockLevel, timeAgo } from "@/lib/api";
+import { useEffect, useState } from "react";
+import { InventoryRow, InventorySearch, LOW_STOCK, Shelf, ShelfNode, StockLevel, correctInventoryName, nodeLabel, searchInventory, stockLevel, timeAgo } from "@/lib/api";
 import { useShelfEye } from "./DataProvider";
 import { BoxIcon, CameraIcon, PencilIcon, SearchIcon } from "./Icons";
 import { EmptyState, StockPill } from "./ui";
@@ -45,6 +45,7 @@ function groupRows(rows: InventoryRow[], shelves: Shelf[], nodes: ShelfNode[]): 
 }
 
 function displayProductName(row: InventoryRow) {
+  if (row.display_name) return row.display_name;
   if (row.label_confirmed && !row.name_corrected) {
     return row.label_text.trim() || row.name;
   }
@@ -95,10 +96,11 @@ function ProductName({ row }: { row: InventoryRow }) {
   );
 }
 
-function ShelfSection({ group, visible }: { group: Group; visible: InventoryRow[] }) {
-  const low = group.rows.filter((r) => r.count <= LOW_STOCK).length;
-  const summary = group.rows.length
-    ? `${group.rows.length} product${group.rows.length === 1 ? "" : "s"}${low ? ` · ${low} need restocking` : ""}`
+function ShelfSection({ group, visible, searching }: { group: Group; visible: InventoryRow[]; searching: boolean }) {
+  const summarizedRows = searching ? visible : group.rows;
+  const low = summarizedRows.filter((r) => r.count <= LOW_STOCK).length;
+  const summary = summarizedRows.length
+    ? `${summarizedRows.length} product${summarizedRows.length === 1 ? "" : "s"}${low ? ` · ${low} need restocking` : ""}`
     : "No products yet";
 
   return (
@@ -156,17 +158,49 @@ export default function InventoryTable({ rows, shelves, nodes, loading }: Props)
   const [query, setQuery] = useState("");
   const [groupKey, setGroupKey] = useState("");
   const [filter, setFilter] = useState<Filter>("all");
+  const [search, setSearch] = useState<{ query: string; matches: InventorySearch | null }>();
+  const q = query.trim();
+
+  useEffect(() => {
+    if (loading || !q) return;
+    const controller = new AbortController();
+    const timer = setTimeout(async () => {
+      try {
+        const matches = await searchInventory(q, controller.signal);
+        if (!controller.signal.aborted) setSearch({ query: q, matches });
+      } catch {
+        if (!controller.signal.aborted) setSearch({ query: q, matches: null });
+      }
+    }, 180);
+    return () => {
+      clearTimeout(timer);
+      controller.abort();
+    };
+  }, [q, loading, rows, shelves, nodes]);
 
   const groups = groupRows(rows, shelves, nodes);
   const activeKey = groups.some((g) => g.key === groupKey) ? groupKey : "";
-  const shown = groups.filter((g) => !activeKey || g.key === activeKey);
-
-  const q = query.trim().toLowerCase();
-  const visibleRows = (group: Group) =>
-    group.rows
-      .filter((r) => matchesFilter(stockLevel(r.count), filter))
-      .filter((r) => !q || r.name.toLowerCase().includes(q) || r.label_text.toLowerCase().includes(q))
-      .sort((a, b) => a.count - b.count || displayProductName(a).localeCompare(displayProductName(b))); // lowest stock first
+  const currentSearch = q && search?.query === q ? search : undefined;
+  const matches = currentSearch?.matches;
+  const directGroups = new Set([
+    ...(matches?.node_ids ?? []).map((id) => `node-${id}`),
+    ...(matches?.shelf_ids ?? []).map((id) => `shelf-${id}`),
+  ]);
+  const matchedRows = new Map<string, InventoryRow[]>();
+  for (const row of matches?.rows ?? []) {
+    const group = matchedRows.get(row.node_id) ?? [];
+    group.push(row);
+    matchedRows.set(row.node_id, group);
+  }
+  const shown = groups
+    .filter((group) => !activeKey || group.key === activeKey)
+    .map((group) => ({
+      group,
+      visible: (q ? matchedRows.get(group.nodeId ?? "") ?? [] : group.rows)
+        .filter((row) => matchesFilter(stockLevel(row.count), filter))
+        .sort((a, b) => a.count - b.count || displayProductName(a).localeCompare(displayProductName(b))),
+    }))
+    .filter(({ group, visible }) => !q || visible.length > 0 || directGroups.has(group.key));
 
   return (
     <div className="inventory">
@@ -190,10 +224,14 @@ export default function InventoryTable({ rows, shelves, nodes, loading }: Props)
             <input
               className="input"
               type="search"
-              placeholder="Search products or label text…"
-              aria-label="Search products"
+              placeholder="Search by product, shelf, or node number"
+              aria-label="Search inventory"
+              maxLength={120}
               value={query}
-              onChange={(e) => setQuery(e.target.value)}
+              onChange={(e) => {
+                if (e.target.value.trim()) setGroupKey("");
+                setQuery(e.target.value);
+              }}
             />
           </div>
           <select className="select" aria-label="Filter by node or shelf" value={activeKey} onChange={(e) => setGroupKey(e.target.value)}>
@@ -205,6 +243,12 @@ export default function InventoryTable({ rows, shelves, nodes, loading }: Props)
 
       {loading ? (
         <div className="card empty">Loading stock…</div>
+      ) : q && !currentSearch ? (
+        <div className="card empty" role="status">Searching inventory…</div>
+      ) : currentSearch && !matches ? (
+        <div className="card empty" role="status">Couldn&apos;t search inventory. Retrying…</div>
+      ) : q && !shown.length ? (
+        <div className="card empty" role="status">No nodes, shelves, or products match this search and stock filter.</div>
       ) : !groups.length ? (
         <div className="card">
           <EmptyState icon={<BoxIcon />} title="No products yet">
@@ -212,7 +256,7 @@ export default function InventoryTable({ rows, shelves, nodes, loading }: Props)
           </EmptyState>
         </div>
       ) : (
-        shown.map((g) => <ShelfSection key={g.key} group={g} visible={visibleRows(g)} />)
+        shown.map(({ group, visible }) => <ShelfSection key={group.key} group={group} visible={visible} searching={!!q} />)
       )}
     </div>
   );

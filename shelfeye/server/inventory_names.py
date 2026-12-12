@@ -57,6 +57,8 @@ class ProductNames:
         corrected = self.corrections.get((item["node_id"], item["name"]))
         if corrected:
             item.update(name=corrected["name"], name_corrected=True, name_reference=None)
+        label = (item.get("label_text") or "").strip()
+        item["display_name"] = label if label and item.get("label_confirmed") and not corrected else item["name"]
         return item
 
 

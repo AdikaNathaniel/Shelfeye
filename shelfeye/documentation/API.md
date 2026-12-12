@@ -148,6 +148,7 @@ Errors: `400`: the link is invalid, expired or used, or the password is too shor
 | Method | Path | Auth | Purpose |
 |---|---|---|---|
 | GET | `/api/inventory` | Login | Current count of every product |
+| GET | `/api/inventory/search?q=...` | Login | Find nodes, shelves or displayed product names |
 | GET | `/api/events` | Login | History of stock changes |
 | GET | `/api/nodes` | Login | Every camera and its status |
 | PATCH | `/api/nodes/{node_id}/inventory/name` | Login | Correct the name of one inventory row |
@@ -162,6 +163,11 @@ Errors: `400`: the link is invalid, expired or used, or the password is too shor
 - One row per product per camera.
 - The dashboard treats a count of 2 or fewer as **Low** and 0 as **Out**. The API returns plain counts.
 - `source_name` identifies the original inventory row. `name` is the display name after any staff correction. `name_corrected` marks a staff correction, and `name_reference` links to a published name match when available. Camera label text is an observation.
+- `display_name` is the name shown in Inventory, including confirmed text read from the box or a staff correction.
+
+### GET `/api/inventory/search?q=...`
+
+Returns `{"node_ids": [], "shelf_ids": [], "rows": []}`. A number such as `13` or a label such as `Node-13` matches the exact permanent node number. An exact internal device ID also selects that node. Text queries match word beginnings in the displayed product name, camera name, or shelf name. Numbers in a product query must match a whole number. The group IDs include matching nodes and unassigned shelves even when they have no inventory rows. The query can contain up to 120 characters.
 
 ### PATCH `/api/nodes/{node_id}/inventory/name`
 
@@ -675,6 +681,7 @@ Request: `{"id": "<wifi id>", "ok": true, "ssid": "Pharmacy-WiFi", "error": ""}`
 | 47 | PUT | `/api/nodes/{node_id}/video-count/{pick_id}` | Device (camera key) |
 | 48 | POST | `/api/nodes/{node_id}/video-count/{pick_id}/failed` | Device (camera key) |
 | 49 | PATCH | `/api/nodes/{node_id}/inventory/name` | Login |
+| 50 | GET | `/api/inventory/search` | Login |
 
 ## 16. Dashboard and server routes
 
