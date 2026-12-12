@@ -30,24 +30,38 @@ function groupRemovals(removals: Removal[]) {
 }
 
 function RemovalPhoto({ photo, marks, alt, showMarks }: MarkedShelfPhoto & { alt: string; showMarks: boolean }) {
-  const captions = Array.from(new Set(
-    marks.flatMap((mark) => [mark, ...(mark.earlier_events ?? [])])
+  const caption = (event: { label: string; captured_at: string }) =>
+    `${event.label} taken at ${timeAndDate(event.captured_at)}`;
+  const onPhoto = new Map<string, string>();
+  for (const mark of marks) {
+    const text = caption(mark);
+    if (!onPhoto.has(text)) onPhoto.set(text, mark.id);
+  }
+  const earlierCaptions = Array.from(new Set(
+    marks.flatMap((mark) => mark.earlier_events ?? [])
       .sort((a, b) => b.captured_at.localeCompare(a.captured_at))
-      .map((event) => `${event.label} taken at ${timeAndDate(event.captured_at)}`)
+      .map(caption)
+      .filter((text) => !onPhoto.has(text))
   ));
   return (
     <figure className="shelf-figure">
       <div className="shelf-photo">
         {/* eslint-disable-next-line @next/next/no-img-element */}
         <img src={photo.url} alt={alt} />
-        {showMarks && marks.map((mark) => (
-          <div key={mark.id} style={boxStyle(mark.box)}
-            className={mark.carried ? "shelf-taken shelf-taken-earlier" : "shelf-taken"} aria-hidden="true" />
-        ))}
+        {showMarks && marks.map((mark) => {
+          const text = caption(mark);
+          const showLabel = onPhoto.get(text) === mark.id;
+          return (
+            <div key={mark.id} style={boxStyle(mark.box)} aria-hidden={!showLabel || undefined}
+              className={`shelf-taken${mark.carried ? " shelf-taken-earlier" : ""}${mark.box[1] < 80 ? " label-inside" : ""}${mark.box[0] > 600 ? " label-right" : ""}`}>
+              {showLabel && <span>{text}</span>}
+            </div>
+          );
+        })}
       </div>
-      {captions.length > 0 && (
+      {earlierCaptions.length > 0 && (
         <figcaption className="shelf-photo-caption">
-          {captions.map((caption) => <div key={caption}>{caption}</div>)}
+          {earlierCaptions.map((text) => <div key={text}>{text}</div>)}
         </figcaption>
       )}
     </figure>
