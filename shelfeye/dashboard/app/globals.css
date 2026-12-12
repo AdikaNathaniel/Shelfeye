@@ -544,9 +544,11 @@ td.num { font-weight: 700; font-size: 15px; font-variant-numeric: tabular-nums; 
 .shelf-photo img { display: block; width: 100%; height: auto; }
 .shelf-photo-caption { margin-top: 8px; font-size: 12.5px; font-weight: 600; color: var(--out); }
 .shelf-taken {
-  position: absolute; box-sizing: border-box; pointer-events: none;
-  border: 2px dashed #ef4444; border-radius: 3px;
+  position: absolute; z-index: 1; box-sizing: border-box; pointer-events: none;
+  border: 2px solid #ef4444; border-radius: 3px;
+  box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.35);
 }
+.shelf-taken-earlier { z-index: 0; border-style: dashed; box-shadow: none; }
 .shelf-legend { display: flex; flex-wrap: wrap; gap: 6px 18px; margin-top: 10px; font-size: 12.5px; color: var(--muted); }
 .shelf-legend span { display: inline-flex; align-items: center; gap: 6px; }
 .shelf-taken-list { margin-top: 8px; }

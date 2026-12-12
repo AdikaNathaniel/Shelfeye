@@ -211,6 +211,8 @@ export type TakenMark = {
   box: BoxCorners;
   label: string; // the product (or products) whose count dropped
   captured_at: string;
+  carried?: boolean;
+  earlier_events?: { label: string; captured_at: string }[];
 };
 
 export type ShelfPhoto = { reading_id: string; captured_at: string; url: string };

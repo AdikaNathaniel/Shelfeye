@@ -30,16 +30,19 @@ function groupRemovals(removals: Removal[]) {
 }
 
 function RemovalPhoto({ photo, marks, alt, showMarks }: MarkedShelfPhoto & { alt: string; showMarks: boolean }) {
-  const captions = Array.from(new Set(marks.map((mark) =>
-    `${mark.label} taken at ${timeAndDate(mark.captured_at)}`
-  )));
+  const captions = Array.from(new Set(
+    marks.flatMap((mark) => [mark, ...(mark.earlier_events ?? [])])
+      .sort((a, b) => b.captured_at.localeCompare(a.captured_at))
+      .map((event) => `${event.label} taken at ${timeAndDate(event.captured_at)}`)
+  ));
   return (
     <figure className="shelf-figure">
       <div className="shelf-photo">
         {/* eslint-disable-next-line @next/next/no-img-element */}
         <img src={photo.url} alt={alt} />
         {showMarks && marks.map((mark) => (
-          <div key={mark.id} style={boxStyle(mark.box)} className="shelf-taken" aria-hidden="true" />
+          <div key={mark.id} style={boxStyle(mark.box)}
+            className={mark.carried ? "shelf-taken shelf-taken-earlier" : "shelf-taken"} aria-hidden="true" />
         ))}
       </div>
       {captions.length > 0 && (

@@ -42,6 +42,7 @@ KEEP_PHOTOS_PER_CAMERA = 5   # plus any photo an unseen mark is drawn on
 MIN_AREA_CELLS = 3           # smaller changed patches are noise (or a shadow)
 MAX_CHANGED_SHARE = 0.5      # more of the picture changed than this: lighting or a bumped camera, so no marks
 MAX_AREA_SHARE = 0.25        # an area bigger than a quarter of the picture isn't one taken box: no mark
+REPEATED_OUTLINE_OVERLAP = 0.65  # intersection over union in the same photo's coordinates
 
 
 def now_iso():
@@ -228,8 +229,41 @@ def photo_details(photo):
             "url": f"/api/photos/{photo['_id']}"}
 
 
-def mark_details(mark, box):
-    return {"id": mark["_id"], "box": box, "label": mark["label"], "captured_at": mark["captured_at"]}
+def mark_details(mark, box, carried=False):
+    return {"id": mark["_id"], "box": box, "label": mark["label"], "captured_at": mark["captured_at"],
+            "carried": carried}
+
+
+def outline_overlap(a, b):
+    width = max(0, min(a[2], b[2]) - max(a[0], b[0]))
+    height = max(0, min(a[3], b[3]) - max(a[1], b[1]))
+    intersection = width * height
+    union = (a[2] - a[0]) * (a[3] - a[1]) + (b[2] - b[0]) * (b[3] - b[1]) - intersection
+    return intersection / union if union > 0 else 0
+
+
+def merge_repeated_outlines(projected):
+    """Use the newest outline for each repeated spot, without merging marks from one count."""
+    groups = []
+    for reading_id, current in projected:  # shown photo first, then older photos newest first
+        best = None
+        best_overlap = REPEATED_OUTLINE_OVERLAP
+        for previous, readings in groups:
+            if reading_id in readings:
+                continue
+            overlap = outline_overlap(current["box"], previous["box"])
+            if overlap >= best_overlap:
+                best = previous, readings
+                best_overlap = overlap
+        if best is None:
+            groups.append((current, {reading_id}))
+            continue
+        previous, readings = best
+        readings.add(reading_id)
+        previous.setdefault("earlier_events", []).append({
+            "label": current["label"], "captured_at": current["captured_at"],
+        })
+    return [mark for mark, _ in groups]
 
 
 def unseen_outlines(db, node_id, shown, unseen_readings):
@@ -240,10 +274,10 @@ def unseen_outlines(db, node_id, shown, unseen_readings):
     criteria = {"node_id": node_id, "seen": False, "reading_id": {"$in": list(unseen_readings)}}
     for mark in db.marks.find(criteria).sort([("captured_at", DESCENDING), ("_id", 1)]):
         by_photo[mark["reading_id"]].append(mark)
-    marks = [mark_details(mark, mark["box"]) for mark in by_photo.pop(shown["_id"], [])]
+    marks = [(shown["_id"], mark_details(mark, mark["box"])) for mark in by_photo.pop(shown["_id"], [])]
     earlier = []
     if not by_photo:
-        return marks, earlier
+        return merge_repeated_outlines(marks), earlier
 
     target = db.photos.find_one({"_id": shown["_id"], "node_id": node_id}, {"jpeg": 1})
     target_jpeg = bytes(target["jpeg"]) if target and target.get("jpeg") else None
@@ -257,10 +291,10 @@ def unseen_outlines(db, node_id, shown, unseen_readings):
             if box is None:
                 fallback.append(mark_details(mark, mark["box"]))
             else:
-                marks.append(mark_details(mark, box))
+                marks.append((photo["_id"], mark_details(mark, box, carried=True)))
         if fallback:
             earlier.append({"photo": photo_details(photo), "marks": fallback})
-    return marks, earlier
+    return merge_repeated_outlines(marks), earlier
 
 
 @router.get("/api/shelf-views", dependencies=[Depends(current_user)])
