@@ -1,6 +1,8 @@
 # Node-13 relay on a Raspberry Pi Zero W
 
-The Pi receives the iWFCam JPEG stream over local UDP and uploads frames over an outbound secure WebSocket when someone opens Node-13 in ShelfEye. It uses the existing `shelf-13` device ID and the camera's board identity. The relay keeps the latest frame in memory and exposes no RTSP, HTTP, or local preview server. It handles live video only.
+The Pi receives the iWFCam JPEG stream over local UDP and uploads frames over an outbound secure WebSocket when someone opens Node-13 in ShelfEye. It uses the existing `shelf-13` device ID and the camera's board identity. The relay keeps the latest frame in memory and exposes no RTSP, HTTP, or local preview server.
+
+When you press **Count now** on Node‑13 or send a pick event, the relay waits three seconds and takes the next fresh frame. ShelfEye analyzes that JPEG with its server-side OpenAI key and stores the photo and count under Node‑13. This also works while live view is closed. Deploy the corresponding backend and dashboard to enable counting. The relay enables its count worker when the backend acknowledges the capability in a heartbeat.
 
 ## Connect the Pi and camera
 
@@ -29,6 +31,8 @@ sudoedit /etc/shelfeye-node13-relay/relay.env
 
 Set `IWFCAM_IP` to the camera's address. Keep the default backend URL for the hosted ShelfEye instance. Keep the camera MAC shown above for the existing Node-13. To confirm the route from the Pi, run `ip route get CAMERA_IP` with the camera IP substituted.
 
+If the configured address stops responding, the relay sends a local discovery broadcast and follows the reply that matches `IWFCAM_BOARD_ID`. This requires the camera and Pi to share a local network that allows peer traffic and broadcast discovery. If the network blocks broadcasts or routes the camera through another subnet, update `IWFCAM_IP` when it changes or reserve an address for the camera in DHCP.
+
 ## Add the two credentials
 
 ```bash
@@ -48,7 +52,7 @@ sudo systemctl enable --now shelfeye-node13-relay.service
 sudo journalctl -u shelfeye-node13-relay -f
 ```
 
-Look for `Receiving complete JPEG frames`, then `Node-13 checked in to ShelfEye`. Open **Nodes → Node-13 → Open live** and check for moving video. After about 15 seconds of viewing, the journal reports the upload rate. Start at six frames per second and adjust `SHELFEYE_MAX_FPS` only after checking playback and CPU usage. A service restart loads updated settings or keys.
+Look for `Node-13 checked in to ShelfEye` to confirm an accepted check-in. This can happen as soon as the Pi receives the camera's UDP discovery response. `Receiving complete JPEG frames` confirms that video is available separately. Open **Nodes → Node-13 → Open live** and check for moving video. After about 15 seconds of viewing, the journal reports the upload rate. Start at six frames per second and adjust `SHELFEYE_MAX_FPS` only after checking playback and CPU usage. A service restart loads updated settings or keys.
 
 ```bash
 sudo systemctl restart shelfeye-node13-relay.service

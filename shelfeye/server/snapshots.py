@@ -162,23 +162,26 @@ async def upload_photo(node_id: str, reading_id: str, request: Request, captured
     body = await read_limited_body(request, MAX_PHOTO_BYTES)
     if not body.startswith(b"\xff\xd8"):
         raise HTTPException(status_code=400, detail="Send the photo as a JPEG")
-    db = database()
+    await run_in_threadpool(save_photo, database(), node_id, reading_id, body, captured_at or now_iso())
+    return {"status": "ok"}
+
+
+def save_photo(db, node_id, reading_id, body, captured_at):
     existing_reading = db.readings.find_one({"_id": reading_id}, {"node_id": 1})
     if existing_reading and existing_reading.get("node_id") not in (None, node_id):
         raise HTTPException(status_code=409, detail="Reading already belongs to another node")
     try:
         db.photos.update_one(
             {"_id": reading_id, "node_id": node_id},
-            {"$set": {"captured_at": captured_at or now_iso(), "received_at": now_iso(),
+            {"$set": {"captured_at": captured_at, "received_at": now_iso(),
                       "jpeg": Binary(body), "size": len(body)}},
             upsert=True,
         )
     except DuplicateKeyError:
         raise HTTPException(status_code=409, detail="Photo already belongs to another node")
     # If this count's reading arrived first, redo its marks with OpenCV now that the photo is here.
-    await run_in_threadpool(place_marks, db, reading_id)
+    place_marks(db, reading_id)
     _prune_photos(db, node_id)
-    return {"status": "ok"}
 
 
 def _prune_photos(db, node_id):

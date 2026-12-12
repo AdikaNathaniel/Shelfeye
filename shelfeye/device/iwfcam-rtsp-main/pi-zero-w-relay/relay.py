@@ -22,6 +22,8 @@ from camera import Camera, FRESH_SECONDS
 
 NODE_PATH = "/api/nodes/shelf-13"
 HEARTBEAT_SECONDS = 45
+COUNT_POLL_SECONDS = 5
+COUNT_SETTLE_SECONDS = 3
 log = logging.getLogger(__name__)
 
 
@@ -35,11 +37,12 @@ class Relay:
         self.stop = stop
         self.tls = ssl.create_default_context()
         self.next_heartbeat = 0.0
+        self.can_count = threading.Event()
 
-    def request(self, method, path, body=None, timeout=10):
+    def request(self, method, path, body=None, timeout=10, content_type="application/json"):
         headers = {"Authorization": f"Bearer {self.key}", "Accept": "application/json"}
         if body is not None:
-            headers.update({"Content-Type": "application/json", "X-Board-Id": self.board_id})
+            headers.update({"Content-Type": content_type, "X-Board-Id": self.board_id})
         with closing(http.client.HTTPSConnection(self.server.hostname, self.server.port,
                                                   timeout=timeout, context=self.tls)) as connection:
             connection.request(method, NODE_PATH + path, body=body, headers=headers)
@@ -58,10 +61,40 @@ class Relay:
 
     def heartbeat(self):
         if time.monotonic() >= self.next_heartbeat:
-            self.request("POST", "/heartbeat", b'{"live_view":true}')
+            reply = self.request("POST", "/heartbeat", b'{"live_view":true,"count_from_video":true}')
+            if reply.get("count_from_video") is True:
+                self.can_count.set()
+            else:
+                self.can_count.clear()
             if self.next_heartbeat == 0:
                 log.info("Node-13 checked in to ShelfEye")
             self.next_heartbeat = time.monotonic() + HEARTBEAT_SECONDS
+
+    def count_requests(self):
+        """Capture count frames without interrupting the live upload loop."""
+        while not self.stop.is_set():
+            if self.can_count.is_set() and self.camera.reachable():
+                try:
+                    pick_id = self.request("GET", "/video-count").get("pick_id")
+                    if isinstance(pick_id, str) and re.fullmatch(r"[a-f0-9]{32}", pick_id):
+                        self.capture_count(pick_id)
+                except (OSError, http.client.HTTPException, ValueError) as error:
+                    log.warning("Node-13 count request will retry (%s)", type(error).__name__)
+            self.stop.wait(COUNT_POLL_SECONDS)
+
+    def capture_count(self, pick_id):
+        if self.stop.wait(COUNT_SETTLE_SECONDS):
+            return
+        item = self.camera.newest(timeout=FRESH_SECONDS, captured_after=time.monotonic())
+        if self.stop.is_set():
+            return
+        path = f"/video-count/{pick_id}"
+        if item is None:
+            self.request("POST", f"{path}/failed")
+            log.warning("Node-13 count could not capture a fresh frame")
+            return
+        reply = self.request("PUT", path, item[1], timeout=100, content_type="image/jpeg")
+        log.info("Node-13 video count %s", reply.get("status", "submitted"))
 
     def publish(self):
         url = f"wss://{self.server.netloc}{NODE_PATH}/live/ws"
@@ -101,7 +134,8 @@ class Relay:
 
     def run(self):
         while not self.stop.is_set():
-            if self.camera.newest(timeout=1) is None:
+            if not self.camera.reachable():
+                self.stop.wait(1)
                 continue
             try:
                 self.heartbeat()
@@ -154,14 +188,18 @@ def main():
     stop = threading.Event()
     for sig in (signal.SIGINT, signal.SIGTERM):
         signal.signal(sig, lambda *_: stop.set())
-    camera = Camera(ip, session.encode("ascii"), stop)
+    camera = Camera(ip, board_id, session.encode("ascii"), stop)
+    relay = Relay(server, key, board_id, fps, camera, stop)
     receiver = threading.Thread(target=camera.receive, name="iwfcam-udp", daemon=True)
+    counter = threading.Thread(target=relay.count_requests, name="shelf-count", daemon=True)
     receiver.start()
+    counter.start()
     try:
-        return Relay(server, key, board_id, fps, camera, stop).run()
+        return relay.run()
     finally:
         stop.set()
         receiver.join(timeout=3)
+        counter.join(timeout=2)
 
 
 if __name__ == "__main__":

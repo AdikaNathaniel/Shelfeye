@@ -84,6 +84,27 @@ async def post_pick(node_id: str, event: PickEvent | None = None, authorization:
         "source": who,
         "note": event.note.strip(),
     }
+    if node.get("count_from_video"):
+        # Keep a single job per relay. Repeated clicks while it is active reuse its pick ID.
+        now = datetime.now(timezone.utc)
+        video_count = {"id": pick["id"], "status": "queued"}
+        previous = db.nodes.find_one_and_update(
+            {"_id": node_id, "count_from_video": True,
+             "$nor": [{"video_count.status": "queued"},
+                      {"video_count.status": "processing", "video_count.deadline": {"$gt": now}}]},
+            {"$set": {"video_count": video_count, "last_pick": pick}, "$unset": {"pending_pick": ""}},
+            projection={"_id": 1},
+        )
+        if previous:
+            db.picks.insert_one({**pick, "_id": pick["id"], "node_id": node_id})
+        else:
+            current = db.nodes.find_one({"_id": node_id}, {"video_count": 1})
+            if not current or not current.get("video_count"):
+                raise HTTPException(status_code=409, detail="The relay configuration changed. Try again.")
+            video_count = current["video_count"]
+        return {"status": video_count["status"], "pick_id": video_count["id"], "camera_online": is_online(node),
+                "message": "Count queued from the camera feed." if is_online(node) else
+                           "Count queued. It will start when the camera reconnects."}
     db.nodes.update_one({"_id": node_id}, {"$set": {"pending_pick": pick, "last_pick": pick}}, upsert=True)
     db.picks.insert_one({**pick, "_id": pick["id"], "node_id": node_id})
     signal(node_id).set()  # answers the camera's open /live/wait request now

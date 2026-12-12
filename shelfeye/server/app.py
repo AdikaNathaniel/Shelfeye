@@ -11,7 +11,7 @@ from fastapi.exception_handlers import request_validation_exception_handler
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel
-from pymongo import ASCENDING, DESCENDING, UpdateOne
+from pymongo import ASCENDING, DESCENDING
 from pymongo.errors import PyMongoError
 
 from assistant import router as assistant_router
@@ -26,38 +26,15 @@ from wifi import device_router as wifi_device_router, router as wifi_router, tak
 from password_reset import router as password_reset_router
 from settings import read_settings, router as settings_router
 from shelves import router as shelves_router
-from snapshots import record_reading, router as snapshots_router
+from snapshots import router as snapshots_router
+from readings import router as readings_router
+from video_counts import public_video_count, router as video_counts_router
 
 log = logging.getLogger("uvicorn.error")
 
 
-class Item(BaseModel):
-    name: str
-    count: int
-    label_text: str = ""
-
-
-class Change(BaseModel):
-    name: str
-    previous: int
-    current: int
-    delta: int
-
-
-class Reading(BaseModel):
-    reading_id: str
-    captured_at: str
-    image: str = ""
-    items: list[Item]
-    changes: list[Change] = []
-    # Which parts of the picture changed since the last counted photo:
-    # grid_w x grid_h cells, row by row, "1" = changed. Empty if unknown.
-    changed_grid: str = ""
-    grid_w: int = 0
-    grid_h: int = 0
-
-
 class Heartbeat(BaseModel):
+    count_from_video: bool = False  # relay can supply a frame for server-side counting
     live_view: bool = False  # the camera relays its live view through this server
     # Its fast local view (same Wi-Fi only), if it has one: address on its own network and link key.
     local_ip: str = ""
@@ -80,6 +57,8 @@ app.include_router(wifi_device_router)
 app.include_router(password_reset_router)
 app.include_router(assistant_router)
 app.include_router(snapshots_router)
+app.include_router(readings_router)
+app.include_router(video_counts_router)
 
 
 @app.middleware("http")
@@ -112,6 +91,7 @@ def now_iso():
 def post_heartbeat(node_id: str, heartbeat: Heartbeat, authorization: str = Header(""), x_board_id: str = Header("")):
     check_camera(node_id, authorization, x_board_id)
     db = database()
+    count_from_video = heartbeat.count_from_video and bool(db.cameras.find_one({"_id": node_id}, {"_id": 1}))
     try:
         make_sure_numbered(node_id, db)  # Camera 1, 2, 3, ... (camera_numbers.py)
     except Exception:  # numbering must never block a check-in
@@ -119,6 +99,7 @@ def post_heartbeat(node_id: str, heartbeat: Heartbeat, authorization: str = Head
     db.nodes.update_one(
         {"_id": node_id},
         {"$set": {"last_seen": now_iso(), "live_view": heartbeat.live_view,
+                  "count_from_video": count_from_video,
                   "local_ip": heartbeat.local_ip, "local_view_key": heartbeat.local_view_key,
                   **({"wifi_ssid": heartbeat.wifi_ssid[:32]} if heartbeat.wifi_ssid else {})}},
         upsert=True,
@@ -126,7 +107,13 @@ def post_heartbeat(node_id: str, heartbeat: Heartbeat, authorization: str = Head
     # The camera applies these, so dashboard changes reach it within one heartbeat.
     # A waiting pick event goes too, for cameras that don't keep /live/wait open.
     pick = take_pending(node_id)
-    reply = {"status": "ok", "settings": read_settings(db), "count": bool(pick)}
+    if count_from_video and pick:
+        db.nodes.update_one(
+            {"_id": node_id, "last_pick.id": pick["id"], "video_count": {"$exists": False}},
+            {"$set": {"video_count": {"id": pick["id"], "status": "queued"}}},
+        )
+    reply = {"status": "ok", "settings": read_settings(db), "count": bool(pick) and not count_from_video,
+             "count_from_video": count_from_video}
     numbered = db.camera_numbers.find_one({"_id": node_id}, {"number": 1})
     if numbered:
         reply["number"] = numbered["number"]  # the board names itself "Node-<number>" on Wi-Fi
@@ -134,48 +121,6 @@ def post_heartbeat(node_id: str, heartbeat: Heartbeat, authorization: str = Head
     if new_wifi:
         reply["wifi"] = new_wifi
     return reply
-
-
-@app.post("/api/nodes/{node_id}/readings")
-def post_reading(node_id: str, reading: Reading, authorization: str = Header(""), x_board_id: str = Header("")):
-    check_camera(node_id, authorization, x_board_id)
-    db = database()
-    if db.readings.find_one({"_id": reading.reading_id}, {"_id": 1}):
-        return {"status": "duplicate"}  # device retried a reading we already have
-
-    # Every write below can safely be repeated, so if one fails part-way the
-    # device just sends the reading again and it completes.
-    # Each reading is a full snapshot of the shelf, so it replaces the node's inventory.
-    names = [i.name for i in reading.items]
-    if reading.items:
-        db.inventory.bulk_write([
-            UpdateOne(
-                {"node_id": node_id, "name": i.name},
-                {"$set": {"count": i.count, "label_text": i.label_text, "updated_at": reading.captured_at}},
-                upsert=True,
-            )
-            for i in reading.items
-        ])
-    db.inventory.delete_many({"node_id": node_id, "name": {"$nin": names}})
-    if reading.changes:
-        db.events.bulk_write([
-            UpdateOne(
-                {"_id": f"{reading.reading_id}:{c.name}"},
-                {"$set": {"node_id": node_id, **c.model_dump(), "captured_at": reading.captured_at}},
-                upsert=True,
-            )
-            for c in reading.changes
-        ])
-    record_reading(db, node_id, reading)  # red "taken" marks for the Shelf view page
-    received_at = now_iso()
-    db.nodes.update_one({"_id": node_id}, {"$set": {"last_seen": received_at}}, upsert=True)
-    db.readings.update_one(
-        {"_id": reading.reading_id},
-        {"$set": {"node_id": node_id, "captured_at": reading.captured_at, "image": reading.image,
-                  "received_at": received_at}},
-        upsert=True,
-    )
-    return {"status": "ok"}
 
 
 @app.get("/api/inventory", dependencies=[Depends(current_user)])
@@ -220,6 +165,8 @@ def get_nodes(response: Response):
             "online": is_online(row),
             "last_pick": row.get("last_pick"),  # the latest pick event sent to it, or None  # worked out here, so the browser's clock doesn't matter
             "live_view": bool(row.get("live_view")),
+            "count_from_video": bool(row.get("count_from_video")),
+            "video_count": public_video_count(row),
             "local_ip": row.get("local_ip") or "",
             "local_view_url": local_view_url(row),
             "board_id": row.get("board_id") or "",

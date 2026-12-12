@@ -130,12 +130,27 @@ function CameraCard({ node, onLive, onKey, onAdd }: {
   const [error, setError] = useState("");
   const [countNote, setCountNote] = useState("");
   const [counting, setCounting] = useState(false);
+  const [previousCount, setPreviousCount] = useState<string>();
+  const videoCount = node.video_count?.id === previousCount ? undefined : node.video_count;
+  const countInProgress = videoCount?.status === "queued" || videoCount?.status === "processing";
+  const countMessages = {
+    queued: node.online ? "Waiting for a fresh camera frame." : "Count queued until the camera reconnects.",
+    processing: "Counting products from the camera image…",
+    complete: "Count complete. Inventory updated.",
+    failed: "Could not finish the count. Try again.",
+  };
+  const countStatus = videoCount ? videoCount.message || countMessages[videoCount.status] : countNote;
 
   async function askToCount() {
     setCounting(true);
     setError("");
     try {
-      setCountNote((await countNow(node.node_id)).message);
+      const reply = await countNow(node.node_id);
+      setCountNote(reply.message);
+      if (node.count_from_video) {
+        setPreviousCount(reply.pick_id === node.video_count?.id ? undefined : node.video_count?.id);
+        void refresh().catch(() => {});
+      }
     } catch (err) {
       setError(errorText(err));
     } finally {
@@ -218,12 +233,12 @@ function CameraCard({ node, onLive, onKey, onAdd }: {
       <FormError message={error} />
 
       <div className="camera-count">
-        <button className="btn btn-soft" disabled={counting} onClick={askToCount}
-                title="Ask this node to take a photo and count now">
+        <button className="btn btn-soft" disabled={counting || countInProgress} onClick={askToCount}
+                title={node.count_from_video ? "Count from a fresh frame of this node’s video" : "Ask this node to take a photo and count now"}>
           {counting ? "Sending…" : "Count now"}
         </button>
-        <span className="small muted">
-          {countNote || (node.last_pick ? `Last pick event ${timeAgo(node.last_pick.at)} (${node.last_pick.source})` : "")}
+        <span className="small muted" role="status">
+          {countStatus || (node.last_pick ? `Last pick event ${timeAgo(node.last_pick.at)} (${node.last_pick.source})` : "")}
         </span>
       </div>
 
@@ -323,7 +338,7 @@ export default function NodesPage() {
         </div>
       )}
       <p className="muted small">
-        Counting on a shelf pauses while its live view is open, and live view closes itself after 10 minutes.
+        Some nodes pause counting while their live view is open. Live view closes itself after 10 minutes.
       </p>
       {liveNode && <LiveView key={liveNode} nodeId={liveNode} onClose={() => setLiveNode(null)} />}
     </div>

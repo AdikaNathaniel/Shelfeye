@@ -31,6 +31,8 @@ export type ShelfNode = {
   last_contact: string; // latest time it reached the server at all ("" if never)
   online: boolean; // on and connected right now (the server decides, within about a minute)
   last_pick?: PickEvent | null; // the latest pick event sent to it
+  count_from_video?: boolean;
+  video_count?: { id: string; status: "queued" | "processing" | "complete" | "failed"; message: string } | null;
   live_view: boolean; // the camera relays a live view through the server
   // The camera's own video page (ESP32), reachable only from its Wi-Fi network.
   // Missing or "" for cameras without one.

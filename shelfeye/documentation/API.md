@@ -27,6 +27,7 @@
 16. [Dashboard and server routes](#16-dashboard-and-server-routes)
 17. [Local device endpoints](#17-local-device-endpoints)
 18. [Windows hotspot firewall](#18-windows-hotspot-firewall)
+19. [Counting from a relay video frame](#19-counting-from-a-relay-video-frame)
 
 ---
 
@@ -208,6 +209,8 @@ Sorted by camera number.
 | `online` | **On and connected now**, decided by the server. With live view on, a camera is offline after 90 s of silence; without it, after 7 minutes. |
 | `last_pick` | The latest pick event sent to it, or `null` |
 | `live_view` | The camera can stream live video through the server |
+| `count_from_video` | The relay supports counting from a fresh JPEG frame |
+| `video_count` | Latest relay count, with `id`, `status` and `message`, or `null` |
 | `local_ip`, `local_view_url` | The local view address and URL. Empty when the device does not report the corresponding value. |
 | `board_id` | The board's MAC address |
 | `board_clash` | Two MAC addresses if two boards reported under this ID in the last 2 hours |
@@ -478,7 +481,7 @@ Errors: `409` if the camera has already received the change.
 ```
 - The first frame can take up to 2 minutes if the camera is in the middle of a count.
 - The stream ends if no frame arrives in that time, or when frames stop for 15 s. Reconnect to resume.
-- The camera pauses counting while anyone is watching, and stops streaming after 10 minutes.
+- Standard camera firmware can pause counting during live view. Relay frame counts can run with live view open or closed.
 
 ---
 
@@ -661,6 +664,9 @@ Request: `{"id": "<wifi id>", "ok": true, "ssid": "Pharmacy-WiFi", "error": ""}`
 | 43 | DELETE | `/api/nodes/{node_id}/firewall/agent-key` | Firewall admin |
 | 44 | GET | `/api/nodes/{node_id}/firewall/agent/policy` | Firewall agent |
 | 45 | PUT | `/api/nodes/{node_id}/firewall/agent/report` | Firewall agent |
+| 46 | GET | `/api/nodes/{node_id}/video-count` | Device (camera key) |
+| 47 | PUT | `/api/nodes/{node_id}/video-count/{pick_id}` | Device (camera key) |
+| 48 | POST | `/api/nodes/{node_id}/video-count/{pick_id}/failed` | Device (camera key) |
 
 ## 16. Dashboard and server routes
 
@@ -729,3 +735,19 @@ The backend stores the approved policy and the Windows service's reported status
 The admin response includes `policy`, `agent_paired`, `status`, `last_report`, `updated_at`, and `updated_by`. The `status` is `unpaired`, `pending`, `active`, `inactive`, `disabled`, `error`, or `stale`. A new revision invalidates the old report. A report for the current revision becomes stale after 120 seconds. `active` reflects the Windows service's report, so live playback and remote iWFCam access still require a separate test.
 
 The service polls every 30 seconds and reports its observed state after reconciliation, including when it stays the same. It verifies that the registered `camera_mac` matches its locally approved camera on the intended hotspot before installing the rule. A successful enabled policy grants a 120-second lease. On disablement or key revocation, the service removes the local rule. When the backend is unreachable, it removes the rule when the last lease expires. See the [Windows service setup](../device/firewall-service/README.md).
+
+## 19. Counting from a relay video frame
+
+An enrolled relay signals support with `"count_from_video": true` in its heartbeat. The backend echoes the accepted capability. Existing cameras can keep their usual on-device counting flow.
+
+**Count now** uses the existing `POST /api/nodes/{node_id}/pick` endpoint. For a video-count relay, this queues one job for the node. Additional pick requests during an active count return the same pick ID. The job remains queued when the relay cannot reach the camera.
+
+The relay sends its dedicated camera key with each request.
+
+| Method | Path after `/api/nodes/{node_id}` | Result |
+|---|---|---|
+| GET | `/video-count` | Returns `{"pick_id": "..."}` or `{"pick_id": null}`. Reading the queue does not remove the job. |
+| PUT | `/video-count/{pick_id}` | Sends one fresh complete JPEG with `Content-Type: image/jpeg`, at most 2 MiB. The backend counts the photo once and returns its status. |
+| POST | `/video-count/{pick_id}/failed` | Marks the queued request failed when the relay could not capture a fresh frame. |
+
+The dashboard reads `video_count` from `GET /api/nodes`. Its status is `queued`, `processing`, `complete` or `failed`. Successful counts save the JPEG and reading under `pick-{pick_id}`. If capture or image analysis fails, the prior inventory stays visible. Counting uses the backend's `OPENAI_API_KEY` and the optional `SHELFEYE_VIDEO_COUNT_MODEL` setting.

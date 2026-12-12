@@ -10,9 +10,11 @@ import time
 DISCOVER = b"1TEG" + struct.pack("<HHIII", 11, 12, 1, 0, 0)
 PLAY = b"2TEG" + struct.pack("<HH7I", 1, 28, 1, 0, 1, 8, 0, 0, 1)
 COMMAND_PORT = 10104
+BROADCAST_IP = "255.255.255.255"
 MAX_FRAME = 2 * 1024 * 1024
 MAX_FRAGMENTS = 2048
 FRESH_SECONDS = 8
+REACHABLE_SECONDS = 15
 log = logging.getLogger(__name__)
 
 
@@ -75,19 +77,26 @@ class Assembly:
 
 
 class Camera:
-    def __init__(self, ip, credential, stop):
+    def __init__(self, ip, board_id, credential, stop):
         self.ip = ip
+        self.board_id = board_id.lower()
         self.credential = credential
         self.stop = stop
         self.condition = threading.Condition()
         self.frame = None
-        self.arrived = 0.0
+        self.arrived = float("-inf")
+        self.last_discovery = float("-inf")
         self.sequence = 0
 
-    def newest(self, after=-1, timeout=0):
+    def reachable(self):
+        with self.condition:
+            return time.monotonic() - max(self.last_discovery, self.arrived) < REACHABLE_SECONDS
+
+    def newest(self, after=-1, timeout=0, captured_after=float("-inf")):
         with self.condition:
             def ready():
                 return (self.frame is not None and self.sequence > after
+                        and self.arrived >= captured_after
                         and time.monotonic() - self.arrived < FRESH_SECONDS)
 
             self.condition.wait_for(lambda: ready() or self.stop.is_set(), timeout)
@@ -116,7 +125,18 @@ class Camera:
             udp.setsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF, 512 * 1024)
             udp.bind((local_ip, 0))
             udp.settimeout(0.5)
-            address = self.discover(udp)
+            address = self.discover(udp, self.ip)
+            if address is None:
+                udp.setsockopt(socket.SOL_SOCKET, socket.SO_BROADCAST, 1)
+                address = self.discover(udp, BROADCAST_IP)
+            if address is None:
+                raise OSError("No UDP session response from the camera")
+            camera_ip = address[0]
+            if camera_ip != self.ip:
+                log.info("Found iWFCam at %s after its address changed from %s", camera_ip, self.ip)
+                self.ip = camera_ip
+            with self.condition:
+                self.last_discovery = time.monotonic()
             registration = bytearray(48)
             registration[:8] = b"1TEG" + struct.pack("<HH", 13, 40)
             struct.pack_into(">H", registration, 26, udp.getsockname()[1])
@@ -139,7 +159,7 @@ class Camera:
                     packet, sender = udp.recvfrom(65535)
                 except TimeoutError:
                     continue
-                if sender[0] != self.ip:
+                if sender[0] != camera_ip:
                     continue
                 frame = assembly.add(packet)
                 if frame is None:
@@ -151,20 +171,41 @@ class Camera:
                     self.sequence += 1
                     self.condition.notify_all()
                 if not reported:
-                    log.info("Receiving complete JPEG frames from %s", self.ip)
+                    log.info("Receiving complete JPEG frames from %s", camera_ip)
                     reported = True
 
-    def discover(self, udp):
-        udp.sendto(DISCOVER, (self.ip, COMMAND_PORT))
+    def discover(self, udp, target):
+        broadcast = target == BROADCAST_IP
+        probed = set()
+        udp.sendto(DISCOVER, (target, COMMAND_PORT))
         deadline = time.monotonic() + 2
         while not self.stop.is_set() and time.monotonic() < deadline:
             try:
                 reply, sender = udp.recvfrom(4096)
             except TimeoutError:
                 continue
-            if sender[0] != self.ip or len(reply) < 36 or not reply.startswith(b"1TEG"):
+            ip, source_port = sender
+            if (not broadcast and ip != target) or len(reply) < 36 or not reply.startswith(b"1TEG"):
                 continue
-            port = sender[1] if sender[1] != COMMAND_PORT else struct.unpack_from(">H", reply, 34)[0]
+            mac = neighbor_mac(ip)
+            if mac is None and broadcast and ip not in probed:
+                # A unicast request prompts ARP resolution if the Pi has no cached entry.
+                probed.add(ip)
+                udp.sendto(DISCOVER, (ip, COMMAND_PORT))
+            if mac != self.board_id and (broadcast or mac is not None):
+                continue
+            port = source_port if source_port != COMMAND_PORT else struct.unpack_from(">H", reply, 34)[0]
             if port:
-                return self.ip, port
-        raise OSError("No UDP session response from the camera")
+                return ip, port
+        return None
+
+
+def neighbor_mac(ip):
+    """Return the MAC for a resolved IPv4 neighbor on the Pi's local network."""
+    with open("/proc/net/arp", encoding="ascii") as neighbors:
+        next(neighbors, None)
+        for line in neighbors:
+            address, _, flags, mac, *_ = line.split()
+            if address == ip and int(flags, 16) & 2:
+                return mac.lower()
+    return None
