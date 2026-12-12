@@ -78,7 +78,10 @@ function ProductName({ row }: { row: InventoryRow }) {
       {row.name_reference && (
         <a className="link product-label" href={row.name_reference} target="_blank" rel="noopener noreferrer">Name reference</a>
       )}
-      {!row.name_corrected && !row.name_reference && row.label_text && row.label_text !== row.name && (
+      {row.label_confirmed && row.label_text && row.label_text !== row.name && (
+        <div className="product-label">Read on box · {row.label_text}</div>
+      )}
+      {!row.label_confirmed && !row.name_corrected && !row.name_reference && row.label_text && row.label_text !== row.name && (
         <div className="product-label">Unverified camera text · {row.label_text}</div>
       )}
     </>

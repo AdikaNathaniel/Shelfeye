@@ -60,7 +60,7 @@ def normalize_items(node_id, items, names):
     return normalized
 
 
-def save_reading(db, node_id, reading, references=None):
+def save_reading(db, node_id, reading, references=None, confirmed_labels=()):
     existing = db.readings.find_one({"_id": reading.reading_id}, {"node_id": 1, "received_at": 1})
     if existing and existing.get("node_id") not in (None, node_id):
         raise HTTPException(status_code=409, detail="Reading already belongs to another node")
@@ -92,6 +92,7 @@ def save_reading(db, node_id, reading, references=None):
             UpdateOne(
                 {"node_id": node_id, "name": i.name},
                 {"$set": {"count": i.count, "label_text": i.label_text, "updated_at": reading.captured_at,
+                          "label_confirmed": i.name in confirmed_labels,
                           **({"name_reference": references[i.name]} if i.name in references else {})}},
                 upsert=True,
             )

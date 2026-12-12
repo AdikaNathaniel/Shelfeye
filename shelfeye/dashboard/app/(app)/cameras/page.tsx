@@ -8,6 +8,7 @@ import { useShelfEye } from "@/components/DataProvider";
 import { FormError } from "@/components/AuthFields";
 import { AlertIcon, CameraIcon, CheckIcon, PlusIcon, VideoIcon } from "@/components/Icons";
 import LiveView from "@/components/LiveView";
+import VideoCountReview from "@/components/VideoCountReview";
 import { EmptyState } from "@/components/ui";
 
 const errorText = (err: unknown) => (err instanceof Error ? err.message : "Something went wrong. Please try again.");
@@ -136,6 +137,7 @@ function CameraCard({ node, onLive, onKey, onAdd }: {
   const countMessages = {
     queued: node.online ? "Waiting for a fresh camera frame." : "Count queued until the camera reconnects.",
     processing: "Counting products from the camera image…",
+    needs_review: "Review the photo before updating inventory.",
     complete: "Count complete. Inventory updated.",
     failed: "Could not finish the count. Try again.",
   };
@@ -242,6 +244,9 @@ function CameraCard({ node, onLive, onKey, onAdd }: {
           {countStatus || (node.last_pick ? `Last pick event ${timeAgo(node.last_pick.at)} (${node.last_pick.source})` : "")}
         </span>
       </div>
+
+      {videoCount?.can_review && <VideoCountReview key={videoCount.id} nodeId={node.node_id} pickId={videoCount.id}
+        needsReview={videoCount.status !== "complete"} />}
 
       <div className="camera-stats">
         <div className="camera-stat"><div>{node.count_from_video ? "Units counted" : "Products"}</div><div>{productTotal}</div></div>

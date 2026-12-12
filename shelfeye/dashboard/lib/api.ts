@@ -6,6 +6,7 @@ export type InventoryRow = {
   name: string;
   count: number;
   label_text: string;
+  label_confirmed?: boolean;
   source_name?: string;
   name_corrected?: boolean;
   name_reference?: string | null;
@@ -35,7 +36,12 @@ export type ShelfNode = {
   online: boolean; // on and connected right now (the server decides, within about a minute)
   last_pick?: PickEvent | null; // the latest pick event sent to it
   count_from_video?: boolean;
-  video_count?: { id: string; status: "queued" | "processing" | "complete" | "failed"; message: string } | null;
+  video_count?: {
+    id: string;
+    status: "queued" | "processing" | "needs_review" | "complete" | "failed";
+    message: string;
+    can_review?: boolean;
+  } | null;
   live_view: boolean; // the camera relays a live view through the server
   // The camera's own video page (ESP32), reachable only from its Wi-Fi network.
   // Missing or "" for cameras without one.
@@ -294,6 +300,15 @@ export const nodeLabel = (node: { node_label?: string | null; number?: number | 
 /** Sends a pick event: the camera takes a photo and counts within seconds. */
 export const countNow = (nodeId: string) =>
   postJson<PickReply>(`/api/nodes/${encodeURIComponent(nodeId)}/pick`, { source: "", note: "Count now on the dashboard" });
+
+export type CountReviewItem = { name: string; count: number; label_text: string };
+export type CountReview = { photo_url: string; captured_at: string; revision: number; items: CountReviewItem[] };
+const countReviewPath = (nodeId: string, pickId: string) =>
+  `/api/nodes/${encodeURIComponent(nodeId)}/video-count/${encodeURIComponent(pickId)}/review`;
+export const fetchCountReview = (nodeId: string, pickId: string) => getJson<CountReview>(countReviewPath(nodeId, pickId));
+export const saveCountReview = (nodeId: string, pickId: string, revision: number, items: CountReviewItem[],
+  confirmedEmpty: boolean) => sendJson<{ status: string }>("PUT", countReviewPath(nodeId, pickId),
+    { revision, items, confirmed_empty: confirmedEmpty });
 
 export type StockLevel = "ok" | "low" | "out";
 

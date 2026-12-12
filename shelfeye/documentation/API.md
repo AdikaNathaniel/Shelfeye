@@ -674,6 +674,8 @@ Request: `{"id": "<wifi id>", "ok": true, "ssid": "Pharmacy-WiFi", "error": ""}`
 | 47 | PUT | `/api/nodes/{node_id}/video-count/{pick_id}` | Device (camera key) |
 | 48 | POST | `/api/nodes/{node_id}/video-count/{pick_id}/failed` | Device (camera key) |
 | 49 | PATCH | `/api/nodes/{node_id}/inventory/name` | Login |
+| 50 | GET | `/api/nodes/{node_id}/video-count/{pick_id}/review` | Login |
+| 51 | PUT | `/api/nodes/{node_id}/video-count/{pick_id}/review` | Login |
 
 ## 16. Dashboard and server routes
 
@@ -757,6 +759,10 @@ The relay sends its dedicated camera key with each request.
 | PUT | `/video-count/{pick_id}` | Sends one fresh complete JPEG with `Content-Type: image/jpeg`, at most 2 MiB. The backend counts the photo once and returns its status. |
 | POST | `/video-count/{pick_id}/failed` | Marks the queued request failed when the relay could not capture a fresh frame. |
 
-The dashboard reads `video_count` from `GET /api/nodes`. Its status is `queued`, `processing`, `complete` or `failed`. Successful counts save the JPEG and reading under `pick-{pick_id}`. Each visible box counts as one unit. Dosage and pack size do not split the product total. If capture or image analysis fails, the prior inventory stays visible. Counting uses the backend's `OPENAI_API_KEY` and the optional `SHELFEYE_VIDEO_COUNT_MODEL` setting.
+The dashboard reads `video_count` from `GET /api/nodes`. Its status is `queued`, `processing`, `needs_review`, `complete` or `failed`. A captured JPEG is saved under `pick-{pick_id}` before analysis. Each visible box counts as one unit. Dosage and pack size do not split the product total. If capture fails or the image needs review, the prior inventory stays visible. Counting uses the backend's `OPENAI_API_KEY` and the optional `SHELFEYE_VIDEO_COUNT_MODEL` setting.
 
 The server checks detected names against [DailyMed](https://dailymed.nlm.nih.gov/dailymed/webservices-help/v2/drugnames_api.cfm) for exact matches and links to [published Epilim product information](https://www.medicines.org.uk/emc/product/3987/smpc) for the Epilim brand. A reference supports the spelling of the medicine name. Local registration can be checked separately in the [Ghana FDA Products Register](https://verifypermit.fdaghana.gov.gh/publicsearch).
+
+Video counts send the original frame and rotated views to two independent vision requests. Inventory updates automatically when the detected packages, their names and their readable numbers agree. Staff can review a disagreement, an unusable image, or an already-completed count from the exact saved frame. The default model is `gpt-4.1`. [OpenAI images and vision guide](https://developers.openai.com/api/docs/guides/images-vision)
+
+The following review routes require a dashboard session and work only with the latest reviewable capture for the node. GET returns `photo_url`, `captured_at`, suggested `items`, and a `revision`. PUT takes the revision, the reviewed `items` with `name`, `count` and optional `label_text`, and `confirmed_empty: true` when the shelf is visibly empty. A stale revision or a newer capture returns `409`. Revising a published count updates inventory without recording another stock-movement event.
