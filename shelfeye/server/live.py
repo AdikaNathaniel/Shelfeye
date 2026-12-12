@@ -14,17 +14,21 @@ Frames only live in this process's memory, so run the server with one worker.
 import asyncio
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Request, WebSocket, WebSocketDisconnect
+from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import StreamingResponse
+from pymongo.errors import PyMongoError
 
 from auth import current_user
 import picks
 import wifi
 from cameras import check_camera, note_contact
+from request_limits import read_limited_body
 
 WAIT_SECONDS = 25  # how long a camera's /live/wait request is held open
 FIRST_FRAME_SECONDS = 120  # the camera may first finish a count in progress (up to ~2 minutes with OpenAI)
 NEXT_FRAME_SECONDS = 15  # end a stream when the camera stops sending
 MAX_FRAME_BYTES = 2 * 1024 * 1024
+ACCESS_CHECK_SECONDS = 5
 
 router = APIRouter(prefix="/api/nodes/{node_id}")
 
@@ -78,9 +82,9 @@ async def wait_for_viewer(node_id: str, authorization: str = Header("")):
 async def post_frame(node_id: str, request: Request, authorization: str = Header("")):
     """Camera side: one JPEG frame. The reply says whether to keep sending."""
     check_camera(node_id, authorization)
-    frame = await request.body()
-    if not frame or len(frame) > MAX_FRAME_BYTES:
-        raise HTTPException(status_code=400, detail="Send one JPEG frame of at most 2 MB")
+    frame = await read_limited_body(request, MAX_FRAME_BYTES)
+    if not frame.startswith(b"\xff\xd8"):
+        raise HTTPException(status_code=400, detail="Send one JPEG frame")
     channel = _channel(node_id)
     await _publish(channel, frame)
     return {"watching": channel.viewers > 0}
@@ -97,13 +101,16 @@ async def _publish(channel, frame):
 @router.websocket("/live/ws")
 async def frames_socket(websocket: WebSocket, node_id: str):
     """Camera side: JPEG frames as binary messages over one connection."""
+    authorization = websocket.headers.get("authorization", "")
     try:
-        check_camera(node_id, websocket.headers.get("authorization", ""))
+        await run_in_threadpool(check_camera, node_id, authorization)
     except HTTPException:
         await websocket.close(code=1008)  # policy violation: bad device token
         return
     await websocket.accept()
     channel = _channel(node_id)
+    clock = asyncio.get_running_loop().time
+    next_check = clock() + ACCESS_CHECK_SECONDS
     try:
         while True:
             try:
@@ -113,8 +120,18 @@ async def frames_socket(websocket: WebSocket, node_id: str):
             if message["type"] == "websocket.disconnect":
                 return
             frame = message.get("bytes")
+            if clock() >= next_check:
+                try:
+                    await run_in_threadpool(check_camera, node_id, authorization)
+                except (HTTPException, PyMongoError):
+                    await websocket.close(code=1008)
+                    return
+                next_check = clock() + ACCESS_CHECK_SECONDS
+            if frame and len(frame) > MAX_FRAME_BYTES:
+                await websocket.close(code=1009)
+                return
             note_contact(node_id)  # streaming, so not polling /live/wait: still online
-            if frame and len(frame) <= MAX_FRAME_BYTES:
+            if frame and frame.startswith(b"\xff\xd8"):
                 await _publish(channel, frame)
             if not channel.viewers:
                 await websocket.send_json({"watching": False})
@@ -127,11 +144,10 @@ async def frames_socket(websocket: WebSocket, node_id: str):
 @router.get("/stream", dependencies=[Depends(current_user)])
 async def stream(node_id: str):
     """Viewer side: an MJPEG stream of the frames the camera uploads."""
-    channel = _channel(node_id)
-    channel.viewers += 1
-    channel.watched.set()
-
     async def frames():
+        channel = _channel(node_id)
+        channel.viewers += 1
+        channel.watched.set()
         seen = channel.frame_number  # don't show a frame left over from an earlier session
         timeout = FIRST_FRAME_SECONDS
         try:
@@ -142,7 +158,7 @@ async def stream(node_id: str):
                             channel.new_frame.wait_for(lambda: channel.frame_number != seen), timeout
                         )
                     except asyncio.TimeoutError:
-                        return  # camera offline or stopped; the dashboard retries
+                        return
                     seen, frame = channel.frame_number, channel.frame
                 yield (
                     b"--FRAME\r\nContent-Type: image/jpeg\r\nContent-Length: "

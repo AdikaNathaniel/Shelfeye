@@ -6,7 +6,9 @@ Run with:
 import logging
 from datetime import datetime, timezone
 
-from fastapi import Depends, FastAPI, Header, Request
+from fastapi import Depends, FastAPI, Header, Request, Response
+from fastapi.exception_handlers import request_validation_exception_handler
+from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel
 from pymongo import ASCENDING, DESCENDING, UpdateOne
@@ -78,6 +80,21 @@ app.include_router(wifi_device_router)
 app.include_router(password_reset_router)
 app.include_router(assistant_router)
 app.include_router(snapshots_router)
+
+
+@app.middleware("http")
+async def reject_cross_site_writes(request: Request, call_next):
+    if (request.url.path.startswith("/api/") and request.method in {"POST", "PUT", "PATCH", "DELETE"}
+            and request.headers.get("sec-fetch-site") == "cross-site"):
+        return JSONResponse(status_code=403, content={"detail": "Cross-site request denied"})
+    return await call_next(request)
+
+
+@app.exception_handler(RequestValidationError)
+async def validation_error(request: Request, exc: RequestValidationError):
+    if request.url.path.startswith("/api/auth/"):
+        return JSONResponse(status_code=422, content={"detail": "Check the account fields and try again"})
+    return await request_validation_exception_handler(request, exc)
 
 
 @app.exception_handler(PyMongoError)
@@ -174,10 +191,11 @@ def get_events(limit: int = 50):
 
 
 @app.get("/api/nodes", dependencies=[Depends(current_user)])
-def get_nodes():
+def get_nodes(response: Response):
     """Every camera: the ones added on the Cameras page (even before their first
     check-in) and the ones reporting with the shared token that haven't been added."""
     db = database()
+    response.headers["Cache-Control"] = "private, no-store"
     added = camera_names(db)
     rows = {row["_id"]: row for row in db.nodes.find()}
     for node_id in added:

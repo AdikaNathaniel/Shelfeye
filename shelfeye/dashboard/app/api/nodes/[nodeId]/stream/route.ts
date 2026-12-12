@@ -18,7 +18,10 @@ export async function GET(request: Request, { params }: { params: Promise<{ node
     return new Response("ShelfEye server unreachable", { status: 502 });
   }
   if (!upstream.ok || !upstream.body) {
-    return new Response(await upstream.text(), { status: upstream.status });
+    return new Response(upstream.status === 403 ? "Video access denied" : "Live view unavailable", {
+      status: upstream.status,
+      headers: { "Cache-Control": "no-store" },
+    });
   }
   return new Response(upstream.body, {
     headers: {

@@ -32,11 +32,11 @@
 
 ## 1. Authentication
 
-The tables mark session authentication as **Login**, Bearer authentication as **Device**, and public requests as **None**. **Firewall admin** and **Firewall agent** have separate access requirements described in [Windows hotspot firewall](#18-windows-hotspot-firewall).
+The tables mark session authentication as **Login**, Bearer authentication as **Device**, and public requests as **None**. **Firewall admin** and **Firewall agent** have separate access requirements described in [Windows hotspot firewall](#18-windows-hotspot-firewall). **Access admin** requires a signed-in account listed in the server's `SHELFEYE_ACCESS_ADMIN_IDS` setting.
 
 ### Login: a session cookie (people and apps acting for a user)
 
-`POST /api/auth/login` (or `/register`) sets a cookie named `shelfeye_session`. It is HttpOnly and valid for 30 days. Send it with every **Login** request.
+`POST /api/auth/login` (or `/register`) sets a cookie named `shelfeye_session`. It is Secure, HttpOnly and SameSite=Lax by default, and valid for 30 days. Send it with every **Login** request.
 
 ```bash
 curl -c cookies.txt -X POST https://shelfeye-server.onrender.com/api/auth/login \
@@ -47,6 +47,8 @@ curl -b cookies.txt https://shelfeye-server.onrender.com/api/inventory
 ```
 
 The server sends no CORS headers. A browser app on another domain must call the API through its own backend or a same-origin proxy.
+
+Account limits use ten-minute windows shared across server workers. Signups allow 10 attempts per client address. Logins allow 60 per client address and 10 per normalized email. Forgot-password and reset-password each allow 30 per client address. Browser writes marked cross-site by Fetch Metadata are denied.
 
 ### Device: a Bearer token (cameras, sensors and other machines)
 
@@ -95,15 +97,16 @@ POST /api/nodes/1/pick    ≡    POST /api/nodes/shelf-2/pick
 ### POST `/api/auth/register` → `201`
 Request:
 ```json
-{ "name": "Ama Mensah", "email": "ama@example.com", "password": "at-least-8-chars" }
+{ "name": "Ama Mensah", "email": "ama@example.com", "password": "<15 or more characters>" }
 ```
 Response (also sets the cookie):
 ```json
-{ "id": "6750c1...", "name": "Ama Mensah", "email": "ama@example.com" }
+{ "id": "6750c1...", "name": "Ama Mensah", "email": "ama@example.com", "access_admin": false }
 ```
 Errors:
-- `400`: name missing, invalid email, or password under 8 characters.
+- `400`: name missing, invalid email, or password under 15 characters.
 - `409`: the email already has an account.
+- `429`: the signup limit was reached. Use `Retry-After` to determine when to retry.
 
 ### POST `/api/auth/login`
 Request: `{"email": "...", "password": "..."}`. The response is the user, and the cookie is set.
@@ -113,7 +116,7 @@ Errors: `401 Incorrect email or password`. This is the same for an unknown email
 Response: `{"status": "ok"}`. Clears the cookie.
 
 ### GET `/api/auth/me`
-Response: `{"id", "name", "email"}`.
+Response: `{"id", "name", "email", "access_admin"}`.
 Errors: `401` if the session is missing or expired.
 
 ### PATCH `/api/auth/me`
@@ -133,7 +136,7 @@ Request: `{"email": "..."}`. A valid email address returns `{"status": "ok"}` wh
 If it does exist, the server emails a link to `<dashboard>/reset-password?token=...`. The link is single-use, expires in 60 minutes, and is sent at most once a minute per account.
 
 ### POST `/api/auth/reset-password`
-Request: `{"token": "<from the link>", "password": "<new, 8+ characters>"}`.
+Request: `{"token": "<from the link>", "password": "<new, 15+ characters>"}`.
 The response is the user. It logs in this client and logs out all other sessions.
 Errors: `400`: the link is invalid, expired or used, or the password is too short.
 
@@ -205,7 +208,7 @@ Sorted by camera number.
 | `online` | **On and connected now**, decided by the server. With live view on, a camera is offline after 90 s of silence; without it, after 7 minutes. |
 | `last_pick` | The latest pick event sent to it, or `null` |
 | `live_view` | The camera can stream live video through the server |
-| `local_view_url` | Its own video page, reachable only from the camera's Wi-Fi network; `""` if none |
+| `local_ip`, `local_view_url` | The local view address and URL. Empty when the device does not report the corresponding value. |
 | `board_id` | The board's MAC address |
 | `board_clash` | Two MAC addresses if two boards reported under this ID in the last 2 hours |
 | `wifi_ssid` | The Wi-Fi network the camera last reported |
@@ -218,10 +221,10 @@ Cameras normally enroll themselves (section 13), so these endpoints are for nami
 
 | Method | Path | Auth | Purpose |
 |---|---|---|---|
-| POST | `/api/cameras` | Login | Add a camera by hand |
-| PATCH | `/api/cameras/{node_id}` | Login | Rename |
-| POST | `/api/cameras/{node_id}/key` | Login | Issue a new key |
-| DELETE | `/api/cameras/{node_id}` | Login | Remove |
+| POST | `/api/cameras` | Access admin | Add a camera by hand |
+| PATCH | `/api/cameras/{node_id}` | Access admin | Rename |
+| POST | `/api/cameras/{node_id}/key` | Access admin | Issue a new key |
+| DELETE | `/api/cameras/{node_id}` | Access admin | Remove |
 
 ### POST `/api/cameras` → `201`
 Request:
@@ -419,8 +422,8 @@ Moves cameras to a different Wi-Fi network remotely.
 | Method | Path | Auth | Purpose |
 |---|---|---|---|
 | GET | `/api/wifi` | Login | Each camera's network and the status of the latest change |
-| POST | `/api/wifi` | Login | Send a new network → `202` |
-| DELETE | `/api/wifi/{node_id}` | Login | Cancel a change not yet delivered |
+| POST | `/api/wifi` | Access admin | Send a new network → `202` |
+| DELETE | `/api/wifi/{node_id}` | Access admin | Cancel a change not yet delivered |
 
 ### POST `/api/wifi` → `202`
 Request:
@@ -603,7 +606,7 @@ Request: `{"id": "<wifi id>", "ok": true, "ssid": "Pharmacy-WiFi", "error": ""}`
 | 409 | Already exists, or conflicts with the current state |
 | 413 | Shelf photo larger than 4 MiB |
 | 422 | Request validation failed. FastAPI typically returns a list of field errors in `detail`. |
-| 429 | Too many requests (chat assistant: 20 per minute) |
+| 429 | Too many requests. Account routes include a `Retry-After` header. |
 | 502 | An upstream service (OpenAI) couldn't be reached |
 | 503 | A feature isn't configured on the server, or the database is unavailable |
 
@@ -623,10 +626,10 @@ Request: `{"id": "<wifi id>", "ok": true, "ssid": "Pharmacy-WiFi", "error": ""}`
 | 8 | GET | `/api/inventory` | Login |
 | 9 | GET | `/api/events` | Login |
 | 10 | GET | `/api/nodes` | Login |
-| 11 | POST | `/api/cameras` | Login |
-| 12 | PATCH | `/api/cameras/{node_id}` | Login |
-| 13 | POST | `/api/cameras/{node_id}/key` | Login |
-| 14 | DELETE | `/api/cameras/{node_id}` | Login |
+| 11 | POST | `/api/cameras` | Access admin |
+| 12 | PATCH | `/api/cameras/{node_id}` | Access admin |
+| 13 | POST | `/api/cameras/{node_id}/key` | Access admin |
+| 14 | DELETE | `/api/cameras/{node_id}` | Access admin |
 | 15 | GET | `/api/shelves` | Login |
 | 16 | POST | `/api/shelves` | Login |
 | 17 | PATCH | `/api/shelves/{shelf_id}` | Login |
@@ -640,8 +643,8 @@ Request: `{"id": "<wifi id>", "ok": true, "ssid": "Pharmacy-WiFi", "error": ""}`
 | 25 | POST | `/api/nodes/{node_id}/pick` | Device or Login |
 | 26 | GET | `/api/nodes/{node_id}/picks` | Login |
 | 27 | GET | `/api/wifi` | Login |
-| 28 | POST | `/api/wifi` | Login |
-| 29 | DELETE | `/api/wifi/{node_id}` | Login |
+| 28 | POST | `/api/wifi` | Access admin |
+| 29 | DELETE | `/api/wifi/{node_id}` | Access admin |
 | 30 | GET | `/api/nodes/{node_id}/stream` | Login |
 | 31 | POST | `/api/assistant/chat` | Login |
 | 32 | POST | `/api/cameras/enroll` | Device (shared token) |
@@ -673,7 +676,7 @@ The dashboard at `https://shelfeye-gogoplus.vercel.app` forwards `/api/*` to `SH
 | `/chat` | Session. ShelfEye assistant |
 | `/settings` | Session. Shelves, Wi-Fi and account |
 | `/login` | Public. Sign in |
-| `/register` | Public. Create an account |
+| `/register` | Create an account |
 | `/forgot-password` | Public. Request a reset link |
 | `/reset-password` | Public. Set a password using the reset token |
 | `/icon.svg` | Public. Dashboard icon |

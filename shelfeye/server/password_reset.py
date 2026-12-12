@@ -15,12 +15,12 @@ import secrets
 from datetime import timedelta
 
 from bson import ObjectId
-from fastapi import APIRouter, BackgroundTasks, HTTPException, Response
-from pydantic import BaseModel
+from fastapi import APIRouter, BackgroundTasks, HTTPException, Request, Response
+from pydantic import BaseModel, Field
 
 from auth import (
     EMAIL_PATTERN, MIN_PASSWORD_LENGTH, _now, _start_session, _token_hash, find_user_by_email, hash_password,
-    public_user,
+    limit_auth_attempts, public_user,
 )
 from db import database
 from mailer import send_email
@@ -32,12 +32,12 @@ router = APIRouter(prefix="/api/auth")
 
 
 class ForgotBody(BaseModel):
-    email: str
+    email: str = Field(max_length=254)
 
 
 class ResetBody(BaseModel):
-    token: str
-    password: str
+    token: str = Field(min_length=43, max_length=43, repr=False)
+    password: str = Field(max_length=1024, repr=False)
 
 
 def _dashboard_url():
@@ -70,7 +70,8 @@ def _send_reset_email(user, link):
 
 
 @router.post("/forgot-password")
-def forgot_password(body: ForgotBody, background: BackgroundTasks):
+def forgot_password(body: ForgotBody, background: BackgroundTasks, request: Request):
+    limit_auth_attempts("forgot-password", request.client.host if request.client else "", 30)
     email = body.email.strip().lower()
     if not EMAIL_PATTERN.match(email):
         raise HTTPException(status_code=400, detail="Please enter a valid email address")
@@ -95,7 +96,8 @@ def forgot_password(body: ForgotBody, background: BackgroundTasks):
 
 
 @router.post("/reset-password")
-def reset_password(body: ResetBody, response: Response):
+def reset_password(body: ResetBody, response: Response, request: Request):
+    limit_auth_attempts("reset-password", request.client.host if request.client else "", 30)
     if len(body.password) < MIN_PASSWORD_LENGTH:
         raise HTTPException(status_code=400, detail=f"Password must be at least {MIN_PASSWORD_LENGTH} characters")
     db = database()

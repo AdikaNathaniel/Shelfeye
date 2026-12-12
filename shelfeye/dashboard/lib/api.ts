@@ -63,6 +63,7 @@ export type DashboardData = {
 };
 
 export type User = {
+  access_admin?: boolean;
   id: string; // MongoDB id
   name: string;
   email: string;

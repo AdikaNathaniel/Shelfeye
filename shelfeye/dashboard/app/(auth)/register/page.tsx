@@ -6,7 +6,7 @@ import { useState } from "react";
 import { register } from "@/lib/api";
 import { FormError, MobileBrand, PasswordInput } from "@/components/AuthFields";
 
-const MIN_PASSWORD_LENGTH = 8; // matches the server
+const MIN_PASSWORD_LENGTH = 15; // matches the server
 
 export default function RegisterPage() {
   const router = useRouter();
@@ -50,7 +50,7 @@ export default function RegisterPage() {
       </div>
       <div className="field">
         <label htmlFor="password">Password</label>
-        <PasswordInput id="password" value={password} onChange={setPassword} autoComplete="new-password" placeholder="At least 8 characters" />
+        <PasswordInput id="password" value={password} onChange={setPassword} autoComplete="new-password" placeholder="At least 15 characters" />
       </div>
       <div className="field">
         <label htmlFor="confirm">Confirm password</label>

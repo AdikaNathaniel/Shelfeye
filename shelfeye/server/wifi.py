@@ -24,7 +24,7 @@ from pydantic import BaseModel
 
 import camera_numbers
 import picks
-from auth import current_user
+from auth import current_user, require_access_admin
 from cameras import camera_names, check_camera, is_online
 from db import database
 
@@ -97,7 +97,7 @@ def list_wifi(user=Depends(current_user)):
 
 
 @router.post("", status_code=202)
-def change_wifi(body: WifiChange, user=Depends(current_user)):
+def change_wifi(body: WifiChange, user=Depends(require_access_admin)):
     ssid = body.ssid.strip()
     if not 1 <= len(ssid.encode()) <= 32:
         raise HTTPException(status_code=400, detail="Enter the Wi-Fi name (up to 32 characters).")
@@ -123,7 +123,7 @@ def change_wifi(body: WifiChange, user=Depends(current_user)):
 
 
 @router.delete("/{node_id}")
-def cancel_wifi(node_id: str, user=Depends(current_user)):
+def cancel_wifi(node_id: str, user=Depends(require_access_admin)):
     """Cancels a change the camera hasn't picked up yet."""
     result = database().wifi_updates.delete_one({"_id": node_id, "status": "pending"})
     if not result.deleted_count:

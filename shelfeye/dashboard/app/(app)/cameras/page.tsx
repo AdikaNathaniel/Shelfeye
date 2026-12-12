@@ -121,7 +121,8 @@ function CameraCard({ node, onLive, onKey, onAdd }: {
   onKey: (camera: CameraKey) => void;
   onAdd: () => void;
 }) {
-  const { data, refresh } = useShelfEye();
+  const { data, refresh, user } = useShelfEye();
+  const canManage = user.access_admin !== false;
   const [renaming, setRenaming] = useState(false);
   const [name, setName] = useState(node.name);
   const [confirm, setConfirm] = useState<"" | "key" | "remove">("");
@@ -211,7 +212,7 @@ function CameraCard({ node, onLive, onKey, onAdd }: {
             This board runs older ShelfEye software, so it shares one token with every board. Update its firmware and
             it gets its own key by itself, or set one up by hand.
           </span>
-          <button className="btn btn-soft" onClick={onAdd}>Set up its key by hand</button>
+          {canManage && <button className="btn btn-soft" onClick={onAdd}>Set up its key by hand</button>}
         </p>
       )}
       <FormError message={error} />
@@ -247,7 +248,7 @@ function CameraCard({ node, onLive, onKey, onAdd }: {
         </div>
       )}
 
-      {node.added && (
+      {node.added && canManage && (
         <div className="camera-manage">
           {confirm === "key" ? (
             <>

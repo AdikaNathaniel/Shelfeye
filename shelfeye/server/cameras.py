@@ -37,11 +37,11 @@ from pymongo.errors import DuplicateKeyError
 
 import auth
 import camera_numbers
-from auth import current_user
+from auth import require_access_admin
 from db import database
 
 log = logging.getLogger("uvicorn.error")
-router = APIRouter(prefix="/api/cameras", dependencies=[Depends(current_user)])
+router = APIRouter(prefix="/api/cameras", dependencies=[Depends(require_access_admin)])
 device_router = APIRouter(prefix="/api/cameras")  # for the boards themselves
 
 ID_PATTERN = re.compile(r"^[a-z0-9][a-z0-9-]{0,39}$")
@@ -156,7 +156,7 @@ def board_clash(node):
 
 
 def camera_names(db):
-    return {c["_id"]: c for c in db.cameras.find({}, {"key_hash": 0, "firewall": 0})}
+    return {c["_id"]: c for c in db.cameras.find({}, {"key_hash": 0, "firewall": 0, "media_viewers": 0})}
 
 
 class Enrolment(BaseModel):

@@ -25,12 +25,14 @@ from datetime import datetime, timezone
 from bson.binary import Binary
 from fastapi import APIRouter, Depends, Header, HTTPException, Request, Response
 from pymongo import DESCENDING
+from pymongo.errors import DuplicateKeyError
 from starlette.concurrency import run_in_threadpool
 
 from auth import current_user
 from cameras import check_camera
 from change_detect import comparison_image, taken_areas
 from db import database
+from request_limits import read_limited_body
 
 router = APIRouter()
 
@@ -131,7 +133,7 @@ def place_marks(db, reading_id):
         return
     node_id, captured_at = reading["node_id"], reading["captured_at"]
     areas, method = None, "grid"
-    photo = db.photos.find_one({"_id": reading_id}, {"jpeg": 1})
+    photo = db.photos.find_one({"_id": reading_id, "node_id": node_id}, {"jpeg": 1})
     previous = db.photos.find_one({"node_id": node_id, "captured_at": {"$lt": captured_at}, "_id": {"$ne": reading_id}},
                                   {"jpeg": 1}, sort=[("captured_at", DESCENDING)])
     if photo and previous:
@@ -157,18 +159,22 @@ def place_marks(db, reading_id):
 async def upload_photo(node_id: str, reading_id: str, request: Request, captured_at: str = "",
                        authorization: str = Header("")):
     check_camera(node_id, authorization)
-    body = await request.body()
+    body = await read_limited_body(request, MAX_PHOTO_BYTES)
     if not body.startswith(b"\xff\xd8"):
         raise HTTPException(status_code=400, detail="Send the photo as a JPEG")
-    if len(body) > MAX_PHOTO_BYTES:
-        raise HTTPException(status_code=413, detail="Photo too large")
     db = database()
-    db.photos.update_one(
-        {"_id": reading_id},
-        {"$set": {"node_id": node_id, "captured_at": captured_at or now_iso(), "received_at": now_iso(),
-                  "jpeg": Binary(body), "size": len(body)}},
-        upsert=True,
-    )
+    existing_reading = db.readings.find_one({"_id": reading_id}, {"node_id": 1})
+    if existing_reading and existing_reading.get("node_id") not in (None, node_id):
+        raise HTTPException(status_code=409, detail="Reading already belongs to another node")
+    try:
+        db.photos.update_one(
+            {"_id": reading_id, "node_id": node_id},
+            {"$set": {"captured_at": captured_at or now_iso(), "received_at": now_iso(),
+                      "jpeg": Binary(body), "size": len(body)}},
+            upsert=True,
+        )
+    except DuplicateKeyError:
+        raise HTTPException(status_code=409, detail="Photo already belongs to another node")
     # If this count's reading arrived first, redo its marks with OpenCV now that the photo is here.
     await run_in_threadpool(place_marks, db, reading_id)
     _prune_photos(db, node_id)
@@ -188,9 +194,8 @@ def get_photo(reading_id: str):
     photo = database().photos.find_one({"_id": reading_id}, {"jpeg": 1})
     if not photo:
         raise HTTPException(status_code=404, detail="Photo not found")
-    # A reading's photo never changes, so the browser may keep it.
     return Response(content=bytes(photo["jpeg"]), media_type="image/jpeg",
-                    headers={"Cache-Control": "private, max-age=86400"})
+                    headers={"Cache-Control": "private, no-store"})
 
 
 @router.get("/api/photos/{reading_id}/compare", dependencies=[Depends(current_user)])
@@ -205,7 +210,7 @@ def get_comparison(reading_id: str):
         sort=[("captured_at", DESCENDING)])
     if not previous:
         raise HTTPException(status_code=404, detail="The earlier photo isn't kept any more")
-    reading = db.readings.find_one({"_id": reading_id}, {"drop_taken": 1}) or {}
+    reading = db.readings.find_one({"_id": reading_id, "node_id": photo["node_id"]}, {"drop_taken": 1}) or {}
     image = comparison_image(bytes(previous["jpeg"]), bytes(photo["jpeg"]), expected=reading.get("drop_taken"))
     if not image:
         raise HTTPException(status_code=503, detail="OpenCV isn't available on the server")
@@ -228,7 +233,7 @@ def get_shelf_views():
         latest = db.photos.find_one({"node_id": node_id}, {"jpeg": 0}, sort=[("captured_at", DESCENDING)])
         shown, held = latest, False
         for removal in removals:  # newest first; fall back if its photo didn't arrive
-            photo = db.photos.find_one({"_id": removal["reading_id"]}, {"jpeg": 0})
+            photo = db.photos.find_one({"_id": removal["reading_id"], "node_id": node_id}, {"jpeg": 0})
             if photo:
                 shown = photo
                 held = latest is not None and photo["_id"] != latest["_id"]

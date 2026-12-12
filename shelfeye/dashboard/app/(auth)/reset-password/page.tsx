@@ -6,7 +6,7 @@ import { Suspense, useState } from "react";
 import { resetPassword } from "@/lib/api";
 import { FormError, MobileBrand, PasswordInput } from "@/components/AuthFields";
 
-const MIN_PASSWORD_LENGTH = 8; // matches the server
+const MIN_PASSWORD_LENGTH = 15; // matches the server
 
 function ResetPasswordForm() {
   const router = useRouter();
@@ -59,7 +59,7 @@ function ResetPasswordForm() {
 
       <div className="field">
         <label htmlFor="password">New password</label>
-        <PasswordInput id="password" value={password} onChange={setPassword} autoComplete="new-password" placeholder="At least 8 characters" />
+        <PasswordInput id="password" value={password} onChange={setPassword} autoComplete="new-password" placeholder="At least 15 characters" />
       </div>
       <div className="field">
         <label htmlFor="confirm">Repeat new password</label>

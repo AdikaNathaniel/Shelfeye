@@ -278,6 +278,8 @@ const WIFI_STATUS: Record<WifiStatus, string> = {
 };
 
 function WifiCard() {
+  const { user } = useShelfEye();
+  const canManage = user.access_admin !== false;
   const [cameras, setCameras] = useState<CameraWifi[] | null>(null);
   const [ssid, setSsid] = useState("");
   const [password, setPassword] = useState("");
@@ -353,7 +355,7 @@ function WifiCard() {
                     <div className={`small ${c.update.status === "failed" ? "wifi-failed" : "muted"}`}>
                       Change to <code>{c.update.ssid}</code>: {WIFI_STATUS[c.update.status]}
                       {c.update.status === "failed" && c.update.error && <> ({c.update.error})</>}
-                      {c.update.status === "pending" && (
+                      {c.update.status === "pending" && canManage && (
                         <button className="btn btn-ghost btn-small" onClick={() => cancel(c.node_id)}>Cancel</button>
                       )}
                     </div>
@@ -364,7 +366,7 @@ function WifiCard() {
           </ul>
         )}
 
-        <form className="wifi-form" onSubmit={send}>
+        {canManage && <form className="wifi-form" onSubmit={send}>
           <FormError message={error} />
           <div className="field">
             <label htmlFor="wifi-ssid">New Wi-Fi name</label>
@@ -396,7 +398,7 @@ function WifiCard() {
             camera rejoins that one by itself. The camera and this computer may end up on different networks, so the
             &quot;Fast local view&quot; only works from the camera&apos;s new network.
           </p>
-        </form>
+        </form>}
       </div>
     </section>
   );
@@ -487,6 +489,7 @@ function AccountCard() {
             <dl className="account">
               <div><dt>Name</dt><dd>{user.name}</dd></div>
               <div><dt>Email</dt><dd>{user.email}</dd></div>
+              <div><dt>Account ID</dt><dd><code>{user.id}</code></dd></div>
             </dl>
             <div className="account-actions">
               <button className="btn" onClick={startEditing}>Edit name or email</button>

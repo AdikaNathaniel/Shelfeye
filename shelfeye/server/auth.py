@@ -12,15 +12,17 @@ from datetime import datetime, timedelta, timezone
 
 from bson import ObjectId
 from bson.errors import InvalidId
-from fastapi import APIRouter, Cookie, Depends, HTTPException, Response
-from pydantic import BaseModel
+from fastapi import APIRouter, Cookie, Depends, HTTPException, Request, Response
+from pydantic import BaseModel, Field
 from pymongo.errors import DuplicateKeyError
 
 from db import database
 
 COOKIE_NAME = "shelfeye_session"
 SESSION_DAYS = 30
-MIN_PASSWORD_LENGTH = 8
+MIN_PASSWORD_LENGTH = 15
+SECURE_COOKIES = os.environ.get("SHELFEYE_SECURE_COOKIES") != "0"
+ACCESS_ADMIN_IDS = {value.strip().lower() for value in os.environ.get("SHELFEYE_ACCESS_ADMIN_IDS", "").split(",")}
 EMAIL_PATTERN = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
 
 router = APIRouter(prefix="/api/auth")
@@ -31,25 +33,25 @@ DEVICE_TOKEN = os.environ.get("SHELFEYE_DEVICE_TOKEN", "")
 
 def check_device_token(authorization):
     """For routes only the shelf cameras call."""
-    if not DEVICE_TOKEN or not secrets.compare_digest(authorization, f"Bearer {DEVICE_TOKEN}"):
+    if not DEVICE_TOKEN or not secrets.compare_digest(authorization.encode(), f"Bearer {DEVICE_TOKEN}".encode()):
         raise HTTPException(status_code=401, detail="Invalid device token")
 
 
 class RegisterBody(BaseModel):
-    name: str
-    email: str
-    password: str
+    name: str = Field(max_length=80)
+    email: str = Field(max_length=254)
+    password: str = Field(max_length=1024, repr=False)
 
 
 class LoginBody(BaseModel):
-    email: str
-    password: str
+    email: str = Field(max_length=254)
+    password: str = Field(max_length=1024, repr=False)
 
 
 class AccountBody(BaseModel):
-    name: str | None = None
-    email: str | None = None
-    current_password: str | None = None  # needed to change the email
+    name: str | None = Field(default=None, max_length=80)
+    email: str | None = Field(default=None, max_length=254)
+    current_password: str | None = Field(default=None, max_length=1024, repr=False)
 
 
 def hash_password(password):
@@ -67,6 +69,9 @@ def verify_password(password, stored):
     return secrets.compare_digest(digest.hex(), digest_hex)
 
 
+_DUMMY_PASSWORD_HASH = hash_password(secrets.token_urlsafe(32))
+
+
 def _token_hash(token):
     return hashlib.sha256(token.encode()).hexdigest()
 
@@ -77,7 +82,9 @@ def _now():
 
 def public_user(user):
     """The fields the dashboard may see."""
-    return {"id": str(user["_id"]), "name": user["name"], "email": user["email"]}
+    user_id = str(user["_id"])
+    return {"id": user_id, "name": user["name"], "email": user["email"],
+            "access_admin": user_id in ACCESS_ADMIN_IDS}
 
 
 def find_user_by_email(email):
@@ -90,13 +97,14 @@ def _start_session(response, user_id):
         {"_id": _token_hash(token), "user_id": user_id, "expires_at": _now() + timedelta(days=SESSION_DAYS)}
     )
     response.set_cookie(
-        COOKIE_NAME, token, max_age=SESSION_DAYS * 86400, httponly=True, samesite="lax", path="/"
+        COOKIE_NAME, token, max_age=SESSION_DAYS * 86400, httponly=True, secure=SECURE_COOKIES,
+        samesite="lax", path="/"
     )
 
 
 def current_user(shelfeye_session: str | None = Cookie(None)):
     """Dependency for routes that need a logged-in user."""
-    if not shelfeye_session:
+    if not shelfeye_session or len(shelfeye_session) != 43:
         raise HTTPException(status_code=401, detail="Please log in")
     db = database()
     session = db.sessions.find_one({"_id": _token_hash(shelfeye_session)})
@@ -111,8 +119,30 @@ def current_user(shelfeye_session: str | None = Cookie(None)):
     return public_user(user)
 
 
+def require_access_admin(user=Depends(current_user)):
+    if not user["access_admin"]:
+        raise HTTPException(status_code=403, detail="Administrator access required")
+    return user
+
+
+def limit_auth_attempts(bucket, key, maximum):
+    """Count requests in shared ten-minute windows, including requests that fail."""
+    now = int(_now().timestamp())
+    expires = (now // 600 + 1) * 600
+    try:
+        database().auth_attempts.update_one(
+            {"_id": _token_hash(f"{bucket}:{expires}:{key}"), "count": {"$lt": maximum}},
+            {"$inc": {"count": 1}, "$setOnInsert": {"expires_at": datetime.fromtimestamp(expires, timezone.utc)}},
+            upsert=True,
+        )
+    except DuplicateKeyError:
+        raise HTTPException(status_code=429, detail="Too many attempts. Please try again later.",
+                            headers={"Retry-After": str(expires - now)})
+
+
 @router.post("/register", status_code=201)
-def register(body: RegisterBody, response: Response):
+def register(body: RegisterBody, request: Request, response: Response):
+    limit_auth_attempts("signup", request.client.host if request.client else "", 10)
     name = body.name.strip()
     email = body.email.strip().lower()
     if not name:
@@ -137,10 +167,14 @@ def register(body: RegisterBody, response: Response):
 
 
 @router.post("/login")
-def login(body: LoginBody, response: Response):
-    user = find_user_by_email(body.email)
+def login(body: LoginBody, request: Request, response: Response):
+    email = body.email.strip().lower()
+    limit_auth_attempts("login-address", request.client.host if request.client else "", 60)
+    limit_auth_attempts("login-email", email, 10)
+    user = find_user_by_email(email)
     # Same message either way, so the form doesn't reveal which emails have accounts.
-    if not user or not verify_password(body.password, user["password_hash"]):
+    valid = verify_password(body.password, user["password_hash"] if user else _DUMMY_PASSWORD_HASH)
+    if not valid or not user:
         raise HTTPException(status_code=401, detail="Incorrect email or password")
     _start_session(response, str(user["_id"]))
     return public_user(user)
@@ -150,7 +184,7 @@ def login(body: LoginBody, response: Response):
 def logout(response: Response, shelfeye_session: str | None = Cookie(None)):
     if shelfeye_session:
         database().sessions.delete_one({"_id": _token_hash(shelfeye_session)})
-    response.delete_cookie(COOKIE_NAME, path="/")
+    response.delete_cookie(COOKIE_NAME, path="/", secure=SECURE_COOKIES, httponly=True, samesite="lax")
     return {"status": "ok"}
 
 
