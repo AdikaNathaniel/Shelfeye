@@ -44,8 +44,16 @@ function groupRows(rows: InventoryRow[], shelves: Shelf[], nodes: ShelfNode[]): 
   })));
 }
 
+function displayProductName(row: InventoryRow) {
+  if (row.label_confirmed && !row.name_corrected) {
+    return row.label_text.trim() || row.name;
+  }
+  return row.name;
+}
+
 function ProductName({ row }: { row: InventoryRow }) {
   const { refresh } = useShelfEye();
+  const name = displayProductName(row);
   const [draft, setDraft] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -67,24 +75,13 @@ function ProductName({ row }: { row: InventoryRow }) {
   }
 
   return draft === null ? (
-    <>
-      <div className="product-name-row">
-        <span className="product-name">{row.name}</span>
-        <button type="button" className="icon-btn" title="Edit product name"
-          aria-label={`Edit name for ${row.name}`} onClick={() => setDraft(row.name)} disabled={busy}>
-          <PencilIcon size={15} />
-        </button>
-      </div>
-      {row.name_reference && (
-        <a className="link product-label" href={row.name_reference} target="_blank" rel="noopener noreferrer">Name reference</a>
-      )}
-      {row.label_confirmed && row.label_text && row.label_text !== row.name && (
-        <div className="product-label">Read on box · {row.label_text}</div>
-      )}
-      {!row.label_confirmed && !row.name_corrected && !row.name_reference && row.label_text && row.label_text !== row.name && (
-        <div className="product-label">Unverified camera text · {row.label_text}</div>
-      )}
-    </>
+    <div className="product-name-row">
+      <span className="product-name">{name}</span>
+      <button type="button" className="icon-btn" title="Edit product name"
+        aria-label={`Edit name for ${name}`} onClick={() => setDraft(name)} disabled={busy}>
+        <PencilIcon size={15} />
+      </button>
+    </div>
   ) : (
     <form className="product-name-edit" onSubmit={save}>
       <input className="input" value={draft} onChange={(event) => setDraft(event.target.value)}
@@ -169,7 +166,7 @@ export default function InventoryTable({ rows, shelves, nodes, loading }: Props)
     group.rows
       .filter((r) => matchesFilter(stockLevel(r.count), filter))
       .filter((r) => !q || r.name.toLowerCase().includes(q) || r.label_text.toLowerCase().includes(q))
-      .sort((a, b) => a.count - b.count || a.name.localeCompare(b.name)); // lowest stock first
+      .sort((a, b) => a.count - b.count || displayProductName(a).localeCompare(displayProductName(b))); // lowest stock first
 
   return (
     <div className="inventory">
