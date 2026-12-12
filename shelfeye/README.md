@@ -22,20 +22,11 @@ ShelfEye gives staff a shared view of what's visible on each shelf, when it was 
 
 ## ShelfEye in practice
 
-<table>
-  <tr>
-    <td width="33%"><img src="../Images/ESP32_2MP-Cam.png" alt="ShelfEye live view showing medicine boxes on a shelf" width="235"></td>
-    <td width="33%"><img src="../Images/Setup_Image_1.jpg" alt="ShelfEye prototype setup with camera boards and a Raspberry Pi" width="235"></td>
-    <td width="33%"><img src="../Images/casing.png" alt="Render of the ShelfEye camera enclosure" width="235"></td>
-  </tr>
-  <tr>
-    <td><strong>Live shelf view</strong></td>
-    <td><strong>Prototype hardware</strong></td>
-    <td><strong>Camera enclosure</strong></td>
-  </tr>
-</table>
+| Live shelf view | Prototype hardware | Camera enclosure |
+| --- | --- | --- |
+| ![ShelfEye live view showing medicine boxes on a shelf](images/ESP32_2MP-Cam.png) | ![ShelfEye prototype setup with camera boards and a Raspberry Pi](images/Setup_Image_1.jpg) | ![Render of the ShelfEye camera enclosure](images/casing.png) |
 
-[Browse all project photos, camera comparisons, and diagrams](../Images/).
+[Browse project images](images/).
 
 ## How it works
 
