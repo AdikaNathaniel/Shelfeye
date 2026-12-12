@@ -2,6 +2,7 @@
 from concurrent.futures import ThreadPoolExecutor
 from functools import lru_cache
 import time
+import re
 from urllib.parse import urlencode
 
 import requests
@@ -9,13 +10,25 @@ import requests
 from inventory_names import name_key
 
 DAILYMED = "https://dailymed.nlm.nih.gov/dailymed"
-# DailyMed covers U.S. labeling. This UK product information confirms the Epilim brand.
-EPILIM_REFERENCE = "https://www.medicines.org.uk/emc/product/3987/smpc"
+# DailyMed covers U.S. labeling. Use the UK product family or the exact observed strength for Epilim Chrono.
+EMC = "https://www.medicines.org.uk/emc"
+EPILIM_REFERENCE = f"{EMC}/search?q=epilim"
+CHRONO_REFERENCE = f"{EMC}/search?q=epilim%20chrono"
+CHRONO_PRODUCTS = {"200": "3979", "300": "3987", "500": "1444"}
+
+
+def chrono_label_reference(name, label, confirmed):
+    if name_key(name) != "epilim chrono":
+        return None
+    strength = re.search(r"(?:^| )(200|300|500)(?:\s*mg)?$", label.strip(), re.IGNORECASE) if confirmed else None
+    return f"{EMC}/product/{CHRONO_PRODUCTS[strength[1]]}/smpc" if strength else CHRONO_REFERENCE
 
 
 @lru_cache(maxsize=512)
 def _reference(key, day):
-    if key in ("epilim", "epilim chrono"):
+    if key == "epilim chrono":
+        return CHRONO_REFERENCE
+    if key == "epilim":
         return EPILIM_REFERENCE
     try:
         response = requests.get(

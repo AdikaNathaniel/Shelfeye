@@ -543,15 +543,11 @@ td.num { font-weight: 700; font-size: 15px; font-variant-numeric: tabular-nums; 
 .shelf-photo img { display: block; width: 100%; height: auto; }
 .shelf-photo-caption { margin-top: 8px; font-size: 12.5px; font-weight: 600; color: var(--out); }
 .shelf-taken {
-  position: absolute; box-sizing: border-box;
-  border: 2px dashed #ef4444; border-radius: 3px; background: rgba(239, 68, 68, 0.28);
-  background-image: linear-gradient(45deg, transparent 46%, rgba(239, 68, 68, 0.9) 46%, rgba(239, 68, 68, 0.9) 54%, transparent 54%),
-                    linear-gradient(-45deg, transparent 46%, rgba(239, 68, 68, 0.9) 46%, rgba(239, 68, 68, 0.9) 54%, transparent 54%);
+  position: absolute; box-sizing: border-box; pointer-events: none;
+  border: 2px dashed #ef4444; border-radius: 3px;
 }
 .shelf-legend { display: flex; flex-wrap: wrap; gap: 6px 18px; margin-top: 10px; font-size: 12.5px; color: var(--muted); }
 .shelf-legend span { display: inline-flex; align-items: center; gap: 6px; }
-.swatch { display: inline-block; width: 14px; height: 10px; border-radius: 2px; }
-.swatch.taken { border: 2px dashed #ef4444; background: rgba(239, 68, 68, 0.28); }
 .shelf-taken-list { margin-top: 8px; }
 
 /* ---------- Pagination (Activity) ---------- */

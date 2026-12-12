@@ -16,7 +16,7 @@ from pydantic import BaseModel
 from cameras import check_camera
 from db import database
 from inventory_names import ProductNames, name_key
-from medicine_reference import medicine_references
+from medicine_reference import chrono_label_reference, medicine_references
 from readings import Change, Item, Reading, normalize_items, save_reading
 from request_limits import read_limited_body
 from snapshots import save_photo
@@ -119,6 +119,8 @@ def analyze_frame(frame, known_names):
 
 STRENGTH_TEXT = re.compile(r"\d+(?:[.,]\d+)?(?:\s*(?:mg|mcg|\u00b5g|g|ml|iu|%))?", re.IGNORECASE)
 NUMERIC_LABEL = re.compile(r"(?<!\w)\d+(?:[.,]\d+)?(?:\s*(?:(?:mg|mcg|\u00b5g|g|ml|iu)\b|%))?", re.IGNORECASE)
+CHRONO_NAME = "Epilim Chrono"
+CHRONO_PREFIX = re.compile(r"^epilim chrono(?: |$)")
 
 
 def overlap(a, b):
@@ -165,6 +167,40 @@ def tally_packages(count, known_names):
         elif strengths[product] != {""} and item.label_text:
             confirmed.add(item.name)
     return {item.name: item for item in items.values()}, confirmed
+
+
+def chrono_name(name, label="", corrected_name=""):
+    key = name_key(name)
+    if CHRONO_PREFIX.match(key):
+        return CHRONO_NAME
+    if key == "epilim" and any(CHRONO_PREFIX.match(name_key(text)) for text in (label, corrected_name)):
+        return CHRONO_NAME
+    return name
+
+
+def reconcile_chrono(node_id, items, confirmed_labels, previous, names):
+    """Use the same formulation key on both sides of a video count."""
+    current = []
+    label_candidates = {}
+    for item in items.values():
+        name = chrono_name(item.name, item.label_text)
+        current.append(item.model_copy(update={"name": name}))
+        label_candidates.setdefault(name, []).append(item.name in confirmed_labels)
+
+    prior = {}
+    for old in previous.values():
+        source = old["name"]
+        name = chrono_name(source, old.get("label_text", ""), names.display(node_id, source))
+        other = prior.get(name)
+        # Older deployments could keep two aliases for the same stock. Keep
+        # the larger prior count so redundant alias rows do not invent removals.
+        if other is None or old["count"] > other["count"]:
+            prior[name] = old if name == source else {**old, "label_text": ""}
+
+    # Never publish a single strength for packages collapsed from different
+    # model names. The original per-package total still goes into inventory.
+    confirmed = {name for name, observations in label_candidates.items() if observations == [True]}
+    return current, confirmed, prior
 
 
 def public_video_count(node):
@@ -242,10 +278,17 @@ def process_frame(db, node_id, pick_id, frame):
                                            "video_count.message": "Could not count the shelf image. Try again."}})
         return {"status": "failed"}
 
-    label_sources = {names.resolve(node_id, item.name, item.label_text)
-                     for item in items.values() if item.name in confirmed_labels}
-    items = normalize_items(node_id, items.values(), names)
+    stable_names = {CHRONO_NAME}
+    ranked, confirmed_labels, previous = reconcile_chrono(node_id, items, confirmed_labels, previous, names)
+    label_sources = {item.name if item.name in stable_names else names.resolve(node_id, item.name, item.label_text)
+                     for item in ranked if item.name in confirmed_labels}
+    items = normalize_items(node_id, ranked, names, stable_names)
+    if sum(item.name == CHRONO_NAME for item in ranked) > 1:
+        items[CHRONO_NAME].label_text = CHRONO_NAME
     references = medicine_references([name for name in items if (node_id, name) not in names.corrections])
+    if CHRONO_NAME in items:
+        references[CHRONO_NAME] = chrono_label_reference(
+            CHRONO_NAME, items[CHRONO_NAME].label_text, CHRONO_NAME in label_sources)
     # Keep previously known products visible at zero when they leave the shelf.
     for name, old in previous.items():
         items.setdefault(name, Item(name=name, count=0, label_text=old.get("label_text", "")))
@@ -255,6 +298,6 @@ def process_frame(db, node_id, pick_id, frame):
         if item.count != before:
             changes.append(Change(name=name, previous=before, current=item.count, delta=item.count - before))
     reading = Reading(reading_id=f"pick-{pick_id}", captured_at=captured_at, items=list(items.values()), changes=changes)
-    save_reading(db, node_id, reading, references, label_sources)
+    save_reading(db, node_id, reading, references, label_sources, stable_names)
     db.nodes.update_one(job, {"$set": {"video_count.status": "complete"}})
     return {"status": "complete"}

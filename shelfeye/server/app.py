@@ -22,6 +22,7 @@ from camera_numbers import CameraNumberPaths, make_sure_numbered, numbers_for
 from firewall import router as firewall_router
 from live import router as live_router
 from inventory_names import ProductNames, router as inventory_names_router
+from medicine_reference import chrono_label_reference
 from picks import router as picks_router, take_pending
 from wifi import device_router as wifi_device_router, router as wifi_router, take_for_board as take_wifi
 from password_reset import router as password_reset_router
@@ -130,7 +131,14 @@ def get_inventory():
     db = database()
     names = ProductNames(db)
     rows = db.inventory.find().sort([("node_id", ASCENDING), ("name", ASCENDING)])
-    return [names.inventory_row(row) for row in rows]
+    result = []
+    for row in rows:
+        item = names.inventory_row(row)
+        reference = chrono_label_reference(item["name"], item.get("label_text", ""), item.get("label_confirmed", False))
+        if reference:
+            item["name_reference"] = reference
+        result.append(item)
+    return result
 
 
 @app.get("/api/events", dependencies=[Depends(current_user)])

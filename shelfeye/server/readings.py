@@ -49,10 +49,10 @@ def post_reading(node_id: str, reading: Reading, authorization: str = Header("")
     return save_reading(database(), node_id, reading)
 
 
-def normalize_items(node_id, items, names):
+def normalize_items(node_id, items, names, stable_names=()):
     normalized = {}
     for item in items:
-        source = names.resolve(node_id, item.name, item.label_text)
+        source = item.name if item.name in stable_names else names.resolve(node_id, item.name, item.label_text)
         if source in normalized:
             normalized[source].count += item.count
         else:
@@ -60,7 +60,7 @@ def normalize_items(node_id, items, names):
     return normalized
 
 
-def save_reading(db, node_id, reading, references=None, confirmed_labels=()):
+def save_reading(db, node_id, reading, references=None, confirmed_labels=(), stable_names=()):
     existing = db.readings.find_one({"_id": reading.reading_id}, {"node_id": 1, "received_at": 1})
     if existing and existing.get("node_id") not in (None, node_id):
         raise HTTPException(status_code=409, detail="Reading already belongs to another node")
@@ -68,11 +68,12 @@ def save_reading(db, node_id, reading, references=None, confirmed_labels=()):
         return {"status": "duplicate"}  # device retried a reading we already have
     corrections = ProductNames(db, node_id)
     input_items = {item.name: item for item in reading.items}
-    items = normalize_items(node_id, reading.items, corrections)
+    items = normalize_items(node_id, reading.items, corrections, stable_names)
     by_name = {}
     for change in reading.changes:
         item = input_items.get(change.name)
-        source = corrections.resolve(node_id, change.name, item.label_text if item else "")
+        source = (change.name if change.name in stable_names else
+                  corrections.resolve(node_id, change.name, item.label_text if item else ""))
         if source in by_name:
             aggregate = by_name[source]
             aggregate.previous += change.previous

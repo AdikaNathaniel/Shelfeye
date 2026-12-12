@@ -31,6 +31,7 @@ function groupRemovals(removals: Removal[]) {
 
 function ShelfCard({ view, label, onSeen }: { view: ShelfViewData; label: string; onSeen: () => Promise<void> }) {
   const [saving, setSaving] = useState(false);
+  const [showMarks, setShowMarks] = useState(true);
   const [error, setError] = useState("");
   const taken = view.removals.reduce((sum, r) => sum + r.taken, 0);
   const groups = groupRemovals(view.removals);
@@ -87,7 +88,7 @@ function ShelfCard({ view, label, onSeen }: { view: ShelfViewData; label: string
             <div className="shelf-photo">
               {/* eslint-disable-next-line @next/next/no-img-element */}
               <img src={view.photo.url} alt={`Shelf photo from ${label}`} />
-              {view.marks.map((mark) => (
+              {showMarks && view.marks.map((mark) => (
                 <div key={mark.id} style={boxStyle(mark.box)} className="shelf-taken" aria-hidden="true" />
               ))}
             </div>
@@ -105,7 +106,12 @@ function ShelfCard({ view, label, onSeen }: { view: ShelfViewData; label: string
 
         {view.photo && taken > 0 && (
           <div className="shelf-legend">
-            <span><i className="swatch taken" /> Where boxes were taken since you last clicked Seen</span>
+            {view.marks.length > 0 && (
+              <button type="button" className="btn btn-ghost btn-small" aria-pressed={showMarks}
+                onClick={() => setShowMarks((value) => !value)}>
+                {showMarks ? "Hide removal outlines" : "Show removal outlines"}
+              </button>
+            )}
             {view.marks.length === 0 && <span>The spot couldn&apos;t be pinned down (the camera moved or its view changed, or the lighting changed)</span>}
             <a className="link" href={`${view.photo.url}/compare`} target="_blank" rel="noopener noreferrer">
               See what the camera compared ↗
@@ -122,7 +128,7 @@ function ShelfCard({ view, label, onSeen }: { view: ShelfViewData; label: string
                   <div className="row-title">{g.name}</div>
                   <div className="row-sub">{g.taken} taken · {g.from} → {g.to}</div>
                 </div>
-                <div className="row-end"><div className="row-sub">{timeAgo(g.at)}</div></div>
+                <div className="row-end"><time className="row-sub" dateTime={g.at}>{timeAndDate(g.at)}</time></div>
               </li>
             ))}
           </ul>
