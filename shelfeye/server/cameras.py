@@ -156,7 +156,7 @@ def board_clash(node):
 
 
 def camera_names(db):
-    return {c["_id"]: c for c in db.cameras.find({}, {"key_hash": 0})}
+    return {c["_id"]: c for c in db.cameras.find({}, {"key_hash": 0, "firewall": 0})}
 
 
 class Enrolment(BaseModel):
@@ -306,7 +306,11 @@ def remove_camera(node_id: str):
     """Removes the camera and what it shows now (status, counts, shelf photos and
     marks). Its past stock changes stay in Activity. Its key stops working."""
     db = database()
-    found = db.cameras.delete_one({"_id": node_id}).deleted_count + db.nodes.delete_one({"_id": node_id}).deleted_count
+    removed = db.cameras.delete_one({"_id": node_id, "firewall.agent_key_hash": {"$exists": False}})
+    if not removed.deleted_count and db.cameras.find_one(
+            {"_id": node_id, "firewall.agent_key_hash": {"$exists": True}}, {"_id": 1}):
+        raise HTTPException(status_code=409, detail="A firewall administrator must unpair the Windows service first")
+    found = removed.deleted_count + db.nodes.delete_one({"_id": node_id}).deleted_count
     if not found:
         raise HTTPException(status_code=404, detail="No such camera")
     for collection in ("inventory", "photos", "marks", "removals"):

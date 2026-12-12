@@ -17,6 +17,7 @@ from auth import current_user, router as auth_router
 from cameras import board_clash, camera_names, check_camera, is_online, last_contact, device_router as camera_device_router, router as cameras_router
 from db import api_doc, database
 from camera_numbers import CameraNumberPaths, make_sure_numbered, numbers_for
+from firewall import router as firewall_router
 from live import router as live_router
 from picks import router as picks_router, take_pending
 from wifi import device_router as wifi_device_router, router as wifi_router, take_for_board as take_wifi
@@ -69,6 +70,7 @@ app.include_router(camera_device_router)  # before the dashboard's camera routes
 app.include_router(cameras_router)
 app.include_router(shelves_router)
 app.include_router(settings_router)
+app.include_router(firewall_router)
 app.include_router(live_router)
 app.include_router(picks_router)
 app.include_router(wifi_router)

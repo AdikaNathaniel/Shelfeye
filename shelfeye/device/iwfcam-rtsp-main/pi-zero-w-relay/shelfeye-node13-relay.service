@@ -1,0 +1,30 @@
+[Unit]
+Description=ShelfEye Node-13 iWFCam relay
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=simple
+DynamicUser=yes
+WorkingDirectory=/opt/shelfeye-node13-relay
+EnvironmentFile=/etc/shelfeye-node13-relay/relay.env
+LoadCredential=shelfeye-key:/etc/shelfeye-node13-relay/shelfeye-key
+LoadCredential=camera-session:/etc/shelfeye-node13-relay/camera-session
+ExecStart=/opt/shelfeye-node13-relay/venv/bin/python -B /opt/shelfeye-node13-relay/relay.py
+Restart=on-failure
+RestartPreventExitStatus=78
+RestartSec=5s
+TimeoutStopSec=50s
+NoNewPrivileges=yes
+PrivateDevices=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+UMask=0077
+
+[Install]
+WantedBy=multi-user.target

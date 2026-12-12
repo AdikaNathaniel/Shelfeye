@@ -26,12 +26,13 @@
 15. [All endpoints](#15-all-endpoints)
 16. [Dashboard and server routes](#16-dashboard-and-server-routes)
 17. [Local device endpoints](#17-local-device-endpoints)
+18. [Windows hotspot firewall](#18-windows-hotspot-firewall)
 
 ---
 
 ## 1. Authentication
 
-The tables mark session authentication as **Login**, Bearer authentication as **Device**, and public requests as **None**.
+The tables mark session authentication as **Login**, Bearer authentication as **Device**, and public requests as **None**. **Firewall admin** and **Firewall agent** have separate access requirements described in [Windows hotspot firewall](#18-windows-hotspot-firewall).
 
 ### Login: a session cookie (people and apps acting for a user)
 
@@ -651,6 +652,12 @@ Request: `{"id": "<wifi id>", "ok": true, "ssid": "Pharmacy-WiFi", "error": ""}`
 | 37 | WS | `/api/nodes/{node_id}/live/ws` | Device |
 | 38 | POST | `/api/nodes/{node_id}/live/frame` | Device |
 | 39 | POST | `/api/nodes/{node_id}/wifi/result` | Device |
+| 40 | GET | `/api/nodes/{node_id}/firewall` | Firewall admin |
+| 41 | PUT | `/api/nodes/{node_id}/firewall` | Firewall admin |
+| 42 | POST | `/api/nodes/{node_id}/firewall/agent-key` | Firewall admin |
+| 43 | DELETE | `/api/nodes/{node_id}/firewall/agent-key` | Firewall admin |
+| 44 | GET | `/api/nodes/{node_id}/firewall/agent/policy` | Firewall agent |
+| 45 | PUT | `/api/nodes/{node_id}/firewall/agent/report` | Firewall agent |
 
 ## 16. Dashboard and server routes
 
@@ -700,3 +707,22 @@ The separate ESP32-S3 AI test firmware serves these routes on its local network 
 | GET / 80 | `/cmd?line={command}` | Queue a test command and return the queue status |
 | GET / 80 | `/mask` | Latest binary detection mask, when available |
 | GET / 81 | `/stream` | Test MJPEG stream |
+
+## 18. Windows hotspot firewall
+
+The backend stores the approved policy and the Windows service's reported status. The Windows service must be installed with local administrator approval and must apply the rule on the PC that hosts the hotspot. The policy describes a single supported rule, `windows_hotspot_camera_gateway_block`, that targets the registered camera's traffic to the Windows hotspot gateway. Local peer access requires separate controls. The API accepts structured approval and status messages.
+
+**Firewall admin** uses a regular ShelfEye session plus the account ID in the server's comma-separated `SHELFEYE_FIREWALL_ADMIN_IDS` environment variable. Obtain the account ID from `GET /api/auth/me`. An empty allowlist denies firewall administration. **Firewall agent** uses a separate `Authorization: Bearer sef_...` key for one camera, provisioned locally when setting up the Windows service. The camera key and shared device token are only for existing device routes.
+
+| Method | Path under `/api/nodes/{node_id}/firewall` | Request and result |
+|---|---|---|
+| GET | `/` (omit trailing slash) | Returns policy, pairing state, and last report. |
+| PUT | `/` (omit trailing slash) | Send `{ "enabled": true }` to approve the rule or `{ "enabled": false }` to withdraw approval. Enabling requires a paired agent. Repeating the same setting keeps its revision. |
+| POST | `/agent-key` | Pairs a service for a registered camera with a known unicast MAC. Returns `201` and `agent_key` once, with the status. Reissuing the key invalidates the previous key and resets approval to disabled. |
+| DELETE | `/agent-key` | Revokes the key and disables approval. Unpair the service before removing the camera record. |
+| GET | `/agent/policy` | Returns `node_id`, `camera_mac`, `kind`, `enabled`, `revision`, `poll_seconds` and `lease_seconds`. |
+| PUT | `/agent/report` | Send `{ "revision": 2, "state": "active" }` with the revision fetched from the policy. The other valid states are `inactive` and `error`. Success returns `{ "status": "ok" }`. A superseded revision or an active report for a disabled policy returns `409`. |
+
+The admin response includes `policy`, `agent_paired`, `status`, `last_report`, `updated_at`, and `updated_by`. The `status` is `unpaired`, `pending`, `active`, `inactive`, `disabled`, `error`, or `stale`. A new revision invalidates the old report. A report for the current revision becomes stale after 120 seconds. `active` reflects the Windows service's report, so live playback and remote iWFCam access still require a separate test.
+
+The service polls every 30 seconds and reports its observed state after reconciliation, including when it stays the same. It verifies that the registered `camera_mac` matches its locally approved camera on the intended hotspot before installing the rule. A successful enabled policy grants a 120-second lease. On disablement or key revocation, the service removes the local rule. When the backend is unreachable, it removes the rule when the last lease expires. See the [Windows service setup](../device/firewall-service/README.md).

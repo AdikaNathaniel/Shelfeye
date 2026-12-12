@@ -16,7 +16,7 @@ flowchart LR
     backend -->|"MJPEG video"| viewer["Dashboard Open live view"]
 ```
 
-1. **The bridge receives the camera feed.** The iWFCam bridge assembles the incoming packets into JPEG frames and makes them available through an RTSP stream on the same computer. The current Windows setup binds this stream to `127.0.0.1:18554`, so the RTSP listener stays on the relay computer. [iWFCam RTSP Bridge](https://github.com/Bedz01/iwfcam-rtsp)
+1. **The bridge receives the camera feed.** The iWFCam bridge assembles the incoming packets into JPEG frames and makes them available through an RTSP stream on the same computer. The Python RTSP relay uses `127.0.0.1:18554`, so the RTSP listener stays on the relay computer. The Pi Zero W relay reads the camera's JPEG frames directly. [Local iWFCam source and setup](../device/iwfcam-rtsp-main/README.md)
 2. **The relay checks in as Node-13.** ShelfEye stores the camera under the device ID `shelf-13`. The relay uses that camera's own key and sends a check-in after verifying that it can read fresh frames. [Relay code](../device/shelfeye_device/iwfcam_relay.py)
 3. **Opening live view starts the upload.** The dashboard opens the node's stream and the server notifies the waiting relay. The relay sends fresh JPEG frames over one secure WebSocket while someone is watching. It keeps the newest camera frame so a slow upload does not build up a backlog.
 4. **The dashboard displays the stream.** The backend delivers the JPEGs as MJPEG, a sequence of images the browser displays as video. When the last viewer leaves, the relay stops sending frames to the backend and waits for the next viewer. [ShelfEye live-view API](API.md#11-live-view)
