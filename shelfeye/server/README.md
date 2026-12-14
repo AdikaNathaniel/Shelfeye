@@ -16,7 +16,7 @@ If a checkout starts inside `shelfeye/`, the equivalent root directory is `serve
 
 Use [`.env.example`](.env.example) for the settings and set production values in Render's environment settings. `MONGODB_URI` connects the backend to MongoDB, and `SHELFEYE_DEVICE_TOKEN` is the shared device enrollment credential. `SHELFEYE_FIREWALL_ADMIN_IDS` enables firewall administration for the approved account IDs when using that feature. Keep live credentials in the hosting environment or a local `.env` file for development.
 
-Set `SHELFEYE_ACCESS_ADMIN_IDS` to the comma-separated IDs of existing accounts allowed to manage cameras and Wi-Fi. Get your account ID from **Settings ? Account** or the signed-in `GET /api/auth/me` response. Leave `SHELFEYE_SECURE_COOKIES` unset for HTTPS.
+Set `SHELFEYE_ACCESS_ADMIN_IDS` to the comma-separated IDs of existing accounts allowed to manage cameras, Wi-Fi, and viewing permissions. The signed-in `GET /api/auth/me` response includes the account ID. Configure at least one access administrator to manage viewing grants. Other accounts need a grant for each node they can view. Leave `SHELFEYE_SECURE_COOKIES` unset for HTTPS.
 
 ## Local startup
 

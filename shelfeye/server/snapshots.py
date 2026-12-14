@@ -30,6 +30,7 @@ from pymongo.errors import DuplicateKeyError
 from starlette.concurrency import run_in_threadpool
 
 from auth import current_user
+from viewing_access import node_viewer, require_view, visible_nodes
 from cameras import check_camera
 from change_detect import carry_boxes, comparison_image, taken_areas
 from db import database
@@ -195,22 +196,29 @@ def _prune_photos(db, node_id):
     db.photos.delete_many({"node_id": node_id, "_id": {"$nin": list(keep)}})
 
 
-@router.get("/api/photos/{reading_id}", dependencies=[Depends(current_user)])
-def get_photo(reading_id: str):
-    photo = database().photos.find_one({"_id": reading_id}, {"jpeg": 1})
+def viewable_photo(db, reading_id, user):
+    photo = db.photos.find_one({"_id": reading_id}, {"node_id": 1})
     if not photo:
         raise HTTPException(status_code=404, detail="Photo not found")
+    require_view(db, user, photo["node_id"])
+    photo = db.photos.find_one({"_id": reading_id, "node_id": photo["node_id"]})
+    if not photo:
+        raise HTTPException(status_code=404, detail="Photo not found")
+    return photo
+
+
+@router.get("/api/photos/{reading_id}")
+def get_photo(reading_id: str, user=Depends(current_user)):
+    photo = viewable_photo(database(), reading_id, user)
     return Response(content=bytes(photo["jpeg"]), media_type="image/jpeg",
                     headers={"Cache-Control": "private, no-store"})
 
 
-@router.get("/api/photos/{reading_id}/compare", dependencies=[Depends(current_user)])
-def get_comparison(reading_id: str):
+@router.get("/api/photos/{reading_id}/compare")
+def get_comparison(reading_id: str, user=Depends(current_user)):
     """How this photo was compared with the previous one: for checking a red mark by eye."""
     db = database()
-    photo = db.photos.find_one({"_id": reading_id})
-    if not photo:
-        raise HTTPException(status_code=404, detail="Photo not found")
+    photo = viewable_photo(db, reading_id, user)
     previous = db.photos.find_one(
         {"node_id": photo["node_id"], "captured_at": {"$lt": photo["captured_at"]}, "_id": {"$ne": reading_id}},
         sort=[("captured_at", DESCENDING)])
@@ -301,14 +309,18 @@ def unseen_outlines(db, node_id, shown, unseen_readings):
     return merge_repeated_outlines(marks), earlier
 
 
-@router.get("/api/shelf-views", dependencies=[Depends(current_user)])
-def get_shelf_views():
+@router.get("/api/shelf-views")
+def get_shelf_views(response: Response, user=Depends(current_user)):
     """Per camera: the photo to show, unseen red marks on it, and what was taken.
 
     While a camera has unseen removals, its photo stays on the one where the
     latest of them was spotted; clicking Seen moves it on to the newest photo."""
     db = database()
+    response.headers["Cache-Control"] = "private, no-store"
     node_ids = set(db.nodes.distinct("_id")) | set(db.photos.distinct("node_id"))
+    visible = visible_nodes(db, user)
+    if visible is not None:
+        node_ids &= visible
     views = []
     for node_id in sorted(node_ids):
         removals = list(db.removals.find({"node_id": node_id, "seen": False, "name": NAMED_PRODUCTS})
@@ -337,7 +349,7 @@ def get_shelf_views():
     return views
 
 
-@router.post("/api/nodes/{node_id}/removals/seen")
+@router.post("/api/nodes/{node_id}/removals/seen", dependencies=[Depends(node_viewer)])
 def mark_seen(node_id: str, user=Depends(current_user)):
     db = database()
     stamp = {"$set": {"seen": True, "seen_at": now_iso(), "seen_by": user.get("name", "")}}

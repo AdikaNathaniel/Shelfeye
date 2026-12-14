@@ -7,28 +7,35 @@ The camera can't be reached from the internet, so it comes to us instead:
      (/live/ws, the ESP32: no request-and-reply round trip per frame; we send
      {"watching": false} when the last viewer leaves) or one POST per frame to
      /live/frame (the Pi; each reply says whether anyone is still watching).
-  3. Viewers get those frames as an MJPEG stream from /stream.
+  3. Viewers get those frames as an event stream or MJPEG from /stream.
 
 Frames only live in this process's memory, so run the server with one worker.
 """
 import asyncio
+from base64 import b64encode
+from typing import Literal
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Request, WebSocket, WebSocketDisconnect
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import StreamingResponse
 from pymongo.errors import PyMongoError
 
-from auth import current_user
+from auth import COOKIE_NAME, current_user
 import picks
 import wifi
 from cameras import check_camera, note_contact
+from db import database
 from request_limits import read_limited_body
+from viewing_access import node_viewer, require_view
 
 WAIT_SECONDS = 25  # how long a camera's /live/wait request is held open
 FIRST_FRAME_SECONDS = 120  # the camera may first finish a count in progress (up to ~2 minutes with OpenAI)
 NEXT_FRAME_SECONDS = 15  # end a stream when the camera stops sending
 MAX_FRAME_BYTES = 2 * 1024 * 1024
 ACCESS_CHECK_SECONDS = 5
+VIEWER_STREAM_SECONDS = 45  # renew before the hosted dashboard's proxy times out
+VIEWER_KEEPALIVE_SECONDS = 5
+VIEWER_RECONNECT_SECONDS = 3
 
 router = APIRouter(prefix="/api/nodes/{node_id}")
 
@@ -141,41 +148,86 @@ async def frames_socket(websocket: WebSocket, node_id: str):
         pass
 
 
-@router.get("/stream", dependencies=[Depends(current_user)])
-async def stream(node_id: str):
-    """Viewer side: an MJPEG stream of the frames the camera uploads."""
+def check_viewing_session(node_id, session):
+    require_view(database(), current_user(session), node_id)
+
+
+@router.get("/stream", dependencies=[Depends(node_viewer)])
+async def stream(node_id: str, request: Request, format: Literal["mjpeg", "events"] = "mjpeg"):
+    """Viewer side: stream the frames the camera uploads."""
+    events = format == "events"
+    session = request.cookies.get(COOKIE_NAME)
+
     async def frames():
         channel = _channel(node_id)
+        loop = asyncio.get_running_loop()
         channel.viewers += 1
         channel.watched.set()
         seen = channel.frame_number  # don't show a frame left over from an earlier session
-        timeout = FIRST_FRAME_SECONDS
+        frame_deadline = loop.time() + FIRST_FRAME_SECONDS
+        end = loop.time() + VIEWER_STREAM_SECONDS if events else float("inf")
+        next_access_check = loop.time() + ACCESS_CHECK_SECONDS
+
+        def viewer_left():
+            channel.viewers -= 1
+            if channel.viewers == 0:
+                channel.watched.clear()
+                channel.frame = None
+
         try:
+            if events:
+                yield b"retry: 1000\n: connected\n\n"
             while True:
+                now = loop.time()
+                if now >= min(frame_deadline, end):
+                    return
+                remaining = max(0, min(frame_deadline, end, next_access_check) - now)
+                timeout = min(remaining, VIEWER_KEEPALIVE_SECONDS) if events else remaining
+                frame = None
                 async with channel.new_frame:
                     try:
                         await asyncio.wait_for(
                             channel.new_frame.wait_for(lambda: channel.frame_number != seen), timeout
                         )
                     except asyncio.TimeoutError:
+                        pass
+                    else:
+                        seen, frame = channel.frame_number, channel.frame
+                if loop.time() >= next_access_check:
+                    try:
+                        await run_in_threadpool(check_viewing_session, node_id, session)
+                    except HTTPException as error:
+                        if events and error.status_code in (401, 403):
+                            reason = b"signed-out" if error.status_code == 401 else b"denied"
+                            yield b"event: access-ended\ndata: " + reason + b"\n\n"
                         return
-                    seen, frame = channel.frame_number, channel.frame
-                yield (
-                    b"--FRAME\r\nContent-Type: image/jpeg\r\nContent-Length: "
-                    + str(len(frame)).encode()
-                    + b"\r\n\r\n"
-                    + frame
-                    + b"\r\n"
-                )
-                timeout = NEXT_FRAME_SECONDS
+                    except PyMongoError:
+                        return  # do not send frames when authorization cannot be confirmed
+                    next_access_check = loop.time() + ACCESS_CHECK_SECONDS
+                if frame is None:
+                    if events and loop.time() < min(frame_deadline, end):
+                        yield b": waiting\n\n"
+                    continue
+                frame_deadline = loop.time() + NEXT_FRAME_SECONDS
+                if events:
+                    yield b"event: frame\ndata: " + b64encode(frame) + b"\n\n"
+                else:
+                    yield (
+                        b"--FRAME\r\nContent-Type: image/jpeg\r\nContent-Length: "
+                        + str(len(frame)).encode()
+                        + b"\r\n\r\n"
+                        + frame
+                        + b"\r\n"
+                    )
         finally:
-            channel.viewers -= 1
-            if channel.viewers == 0:
-                channel.watched.clear()
-                channel.frame = None
+            # Keep the producer running across short browser reconnects.
+            if events:
+                loop.call_later(VIEWER_RECONNECT_SECONDS, viewer_left)
+            else:
+                viewer_left()
 
     return StreamingResponse(
         frames(),
-        media_type="multipart/x-mixed-replace; boundary=FRAME",
-        headers={"Cache-Control": "no-cache, no-store", "X-Accel-Buffering": "no"},
+        media_type="text/event-stream" if events else "multipart/x-mixed-replace; boundary=FRAME",
+        headers={"Cache-Control": "private, no-store, no-transform", "X-Accel-Buffering": "no"},
     )

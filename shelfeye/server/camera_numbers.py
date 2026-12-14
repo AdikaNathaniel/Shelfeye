@@ -12,7 +12,7 @@ so an old number saved in a sensor or script can't end up pointing at a
 different shelf.
 
 Collections:
-  camera_numbers {_id: camera ID, number, assigned_at}   (number is unique)
+  camera_numbers {_id: camera ID, number, assigned_at, video_viewers}   (number is unique)
   counters       {_id: "camera_number", value}           the last number given out
 """
 import logging

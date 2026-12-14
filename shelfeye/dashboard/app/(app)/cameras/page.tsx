@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useState } from "react";
 import {
   CameraKey, LOW_STOCK, ShelfNode, addCamera, countNow, isReporting, newCameraKey, nodeLabel, removeCamera, renameCamera, timeAgo,
@@ -247,7 +248,9 @@ function CameraCard({ node, onLive, onKey, onAdd }: {
         <div className="camera-stat"><div>{node.count_from_video ? "Units counted" : "Products"}</div><div>{productTotal}</div></div>
         <div className="camera-stat"><div>Need restocking</div><div style={{ color: low ? "var(--out)" : undefined }}>{low}</div></div>
       </div>
-      {node.live_view && ok ? (
+      {node.can_view_video === false ? (
+        <p className="small muted">Viewing access required</p>
+      ) : node.live_view && ok ? (
         <button className="btn btn-primary" onClick={onLive}><VideoIcon size={16} /> Open live view</button>
       ) : (
         <button className="btn" disabled title="The node is offline, live view is turned off on it, or it runs older ShelfEye software">
@@ -262,6 +265,12 @@ function CameraCard({ node, onLive, onKey, onAdd }: {
             <VideoIcon size={16} /> Fast local view (same Wi-Fi) ↗
           </a>
         </div>
+      )}
+
+      {user.access_admin === true && (
+        <Link className="btn" href={`/viewing-access?node=${encodeURIComponent(node.node_id)}`}>
+          Manage viewing access
+        </Link>
       )}
 
       {node.added && canManage && (

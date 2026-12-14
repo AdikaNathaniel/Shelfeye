@@ -28,12 +28,14 @@
 17. [Local device endpoints](#17-local-device-endpoints)
 18. [Windows hotspot firewall](#18-windows-hotspot-firewall)
 19. [Counting from a relay video frame](#19-counting-from-a-relay-video-frame)
+20. [Viewing permissions](#20-viewing-permissions)
 
 ---
 
 ## 1. Authentication
 
 The tables mark session authentication as **Login**, Bearer authentication as **Device**, and public requests as **None**. **Firewall admin** and **Firewall agent** have separate access requirements described in [Windows hotspot firewall](#18-windows-hotspot-firewall). **Access admin** requires a signed-in account listed in the server's `SHELFEYE_ACCESS_ADMIN_IDS` setting.
+**Viewer** requires an access admin or a signed-in account approved for the node. See [Viewing permissions](#20-viewing-permissions).
 
 ### Login: a session cookie (people and apps acting for a user)
 
@@ -221,9 +223,10 @@ Sorted by camera number.
 | `online` | **On and connected now**, decided by the server. With live view on, a camera is offline after 90 s of silence; without it, after 7 minutes. |
 | `last_pick` | The latest pick event sent to it, or `null` |
 | `live_view` | The camera can stream live video through the server |
+| `can_view_video` | The signed-in account can view this node's live video and shelf photos |
 | `count_from_video` | The relay supports counting from a fresh JPEG frame |
 | `video_count` | Latest relay count, with `id`, `status` and `message`, or `null` |
-| `local_ip`, `local_view_url` | The local view address and URL. Empty when the device does not report the corresponding value. |
+| `local_ip`, `local_view_url` | Local view address and URL for access admins. Empty for other accounts or when the node does not report local viewing. |
 | `board_id` | The board's MAC address |
 | `board_clash` | Two MAC addresses if two boards reported under this ID in the last 2 hours |
 | `wifi_ssid` | The Wi-Fi network the camera last reported |
@@ -311,10 +314,10 @@ When a device uploads a count photo, ShelfEye can show it with outlines for boxe
 
 | Method | Path | Auth | Purpose |
 |---|---|---|---|
-| GET | `/api/shelf-views` | Login | Per camera: the photo to show, its marks, and what was taken |
-| GET | `/api/photos/{reading_id}` | Login | A photo (`image/jpeg`) |
-| GET | `/api/photos/{reading_id}/compare` | Login | Before/after comparison image (`image/jpeg`) |
-| POST | `/api/nodes/{node_id}/removals/seen` | Login | Clear a camera's marks |
+| GET | `/api/shelf-views` | Login | Photos and marks for nodes the account can view |
+| GET | `/api/photos/{reading_id}` | Viewer | A photo (`image/jpeg`) |
+| GET | `/api/photos/{reading_id}/compare` | Viewer | Before/after comparison image (`image/jpeg`) |
+| POST | `/api/nodes/{node_id}/removals/seen` | Viewer | Clear a camera's marks |
 
 ### GET `/api/shelf-views`
 ```json
@@ -488,13 +491,23 @@ Errors: `409` if the camera has already received the change.
 ## 11. Live view
 
 ### GET `/api/nodes/{node_id}/stream`
-**Login.** Live video as MJPEG (`multipart/x-mixed-replace; boundary=FRAME`). Use it directly as an image source:
+**Viewer.** Live video as MJPEG (`multipart/x-mixed-replace; boundary=FRAME`). Use it directly as an image source:
 ```html
 <img src="/api/nodes/1/stream">
 ```
 - The first frame can take up to 2 minutes if the camera is in the middle of a count.
 - The stream ends if no frame arrives in that time, or when frames stop for 15 s. Reconnect to resume.
 - Standard camera firmware can pause counting during live view. Relay frame counts can run with live view open or closed.
+
+The dashboard uses `?format=events` for playback on phones and other browsers. This returns
+`text/event-stream` over HTTPS with the same ShelfEye session requirement. Each `frame`
+event contains one base64-encoded JPEG. Comment lines keep the connection active while the
+camera prepares its first frame. The connection renews about every 45 seconds. An
+`EventSource` client reconnects automatically and the server briefly keeps the camera
+streaming across the renewal. Close the event source when the viewer closes.
+Both formats recheck the session and node permission roughly every five seconds while
+streaming. If access ends, the server closes the stream. The event format first sends
+`access-ended` with `signed-out` or `denied`.
 
 ---
 
@@ -653,15 +666,15 @@ Request: `{"id": "<wifi id>", "ok": true, "ssid": "Pharmacy-WiFi", "error": ""}`
 | 19 | GET | `/api/settings` | Login |
 | 20 | PATCH | `/api/settings` | Login |
 | 21 | GET | `/api/shelf-views` | Login |
-| 22 | GET | `/api/photos/{reading_id}` | Login |
-| 23 | GET | `/api/photos/{reading_id}/compare` | Login |
-| 24 | POST | `/api/nodes/{node_id}/removals/seen` | Login |
+| 22 | GET | `/api/photos/{reading_id}` | Viewer |
+| 23 | GET | `/api/photos/{reading_id}/compare` | Viewer |
+| 24 | POST | `/api/nodes/{node_id}/removals/seen` | Viewer |
 | 25 | POST | `/api/nodes/{node_id}/pick` | Device or Login |
 | 26 | GET | `/api/nodes/{node_id}/picks` | Login |
 | 27 | GET | `/api/wifi` | Login |
 | 28 | POST | `/api/wifi` | Access admin |
 | 29 | DELETE | `/api/wifi/{node_id}` | Access admin |
-| 30 | GET | `/api/nodes/{node_id}/stream` | Login |
+| 30 | GET | `/api/nodes/{node_id}/stream` | Viewer |
 | 31 | POST | `/api/assistant/chat` | Login |
 | 32 | POST | `/api/cameras/enroll` | Device (shared token) |
 | 33 | POST | `/api/nodes/{node_id}/heartbeat` | Device |
@@ -682,6 +695,10 @@ Request: `{"id": "<wifi id>", "ok": true, "ssid": "Pharmacy-WiFi", "error": ""}`
 | 48 | POST | `/api/nodes/{node_id}/video-count/{pick_id}/failed` | Device (camera key) |
 | 49 | PATCH | `/api/nodes/{node_id}/inventory/name` | Login |
 | 50 | GET | `/api/inventory/search` | Login |
+| 51 | GET | `/api/nodes/{node_id}/viewing-permission` | Viewer |
+| 52 | GET | `/api/nodes/{node_id}/viewing-access` | Access admin |
+| 53 | PUT | `/api/nodes/{node_id}/viewing-access` | Access admin |
+| 54 | DELETE | `/api/nodes/{node_id}/viewing-access/{user_id}` | Access admin |
 
 ## 16. Dashboard and server routes
 
@@ -694,6 +711,7 @@ The dashboard at `https://shelfeye-gogoplus.vercel.app` forwards `/api/*` to `SH
 | `/activity` | Session. Stock changes |
 | `/shelf` | Session. Shelf photos and removal marks |
 | `/cameras` | Session. Nodes, count requests and live view |
+| `/viewing-access` | Access admin. Assign or revoke viewing access and preview feeds. Optional `node` query selects a node ID. |
 | `/chat` | Session. ShelfEye assistant |
 | `/settings` | Session. Shelves, Wi-Fi and account |
 | `/login` | Public. Sign in |
@@ -770,3 +788,16 @@ The dashboard reads `video_count` from `GET /api/nodes`. Its status is `queued`,
 The server checks detected names against [DailyMed](https://dailymed.nlm.nih.gov/dailymed/webservices-help/v2/drugnames_api.cfm) for exact matches. Epilim Chrono uses a formulation-level inventory name so a recognized label variation does not create a stock movement. The reference links to the printed strength when the current reading includes it, such as [Epilim Chrono 500](https://www.medicines.org.uk/emc/product/1444/smpc), and to the product family otherwise. Local registration can be checked separately in the [Ghana FDA Products Register](https://verifypermit.fdaghana.gov.gh/publicsearch).
 
 The analyzer sends one vision request with the full frame and four overlapping, enlarged crops. It counts individual packages in the original frame and reads strength separately from the product name. Repeated detections of the same carton are collapsed using their positions. A shared strength is only displayed when it applies to every visible box in the product row. The default model is `gpt-5.4`. [OpenAI images and vision guide](https://developers.openai.com/api/docs/guides/images-vision)
+
+## 20. Viewing permissions
+
+Access admins listed in `SHELFEYE_ACCESS_ADMIN_IDS` can view all nodes and manage approvals. Other accounts need explicit approval for each node. Stock counts and activity remain visible to signed-in inventory users.
+
+| Method | Path under `/api/nodes/{node_id}` | Access and result |
+|---|---|---|
+| GET | `/viewing-permission` | Returns `204` for an approved viewer, `401` for a missing or expired session, or `403` if viewing access is required. |
+| GET | `/viewing-access` | Access admin. Returns `{"viewers":[{"id":"<account id>","name":"<staff name>","email":"<email>"}]}`. |
+| PUT | `/viewing-access` | Access admin. Sends `{"email":"<existing account email>"}` and returns the approved account. Sending the same grant again is safe. |
+| DELETE | `/viewing-access/{user_id}` | Access admin. Revokes the account's grant and returns `204`. |
+
+Administrators can use **Nodes → Manage viewing access**. Use **Open live view** for remote playback. The **Fast local view** link on eligible ESP32 nodes is a separate local connection that uses the device's key.

@@ -606,5 +606,7 @@ td.num { font-weight: 700; font-size: 15px; font-variant-numeric: tabular-nums; 
 .camera-note { flex-direction: column; background: var(--accent-softer); color: var(--text); }
 .camera-manage { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; border-top: 1px solid var(--border); padding-top: 10px; margin-top: -2px; }
 .camera-manage .small { flex-basis: 100%; margin-bottom: 4px; }
+.viewing-access-list-title { margin: 20px 0 6px; font-size: 14px; }
+.viewing-access-email { overflow-wrap: anywhere; }
 .btn-ghost.danger { color: var(--out); }
 .new-badge { display: inline-block; margin-left: 8px; padding: 1px 7px; border-radius: 999px; background: var(--accent); color: #fff; font-size: 11px; font-weight: 700; vertical-align: 2px; }

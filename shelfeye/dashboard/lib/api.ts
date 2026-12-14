@@ -43,6 +43,7 @@ export type ShelfNode = {
     message: string;
   } | null;
   live_view: boolean; // the camera relays a live view through the server
+  can_view_video?: boolean; // permissions sent by the server for this account
   // The camera's own video page (ESP32), reachable only from its Wi-Fi network.
   // Missing or "" for cameras without one.
   local_ip?: string;
@@ -102,9 +103,11 @@ async function getJson<T>(path: string, signal?: AbortSignal): Promise<T> {
   return response.json();
 }
 
-async function sendJson<T>(method: string, path: string, body?: unknown): Promise<T> {
+async function sendJson<T>(method: string, path: string, body?: unknown, signal?: AbortSignal): Promise<T> {
   const response = await fetch(path, {
     method,
+    signal,
+    cache: "no-store",
     headers: { "Content-Type": "application/json" },
     body: body === undefined ? undefined : JSON.stringify(body),
   });
@@ -114,6 +117,16 @@ async function sendJson<T>(method: string, path: string, body?: unknown): Promis
 }
 
 const postJson = <T>(path: string, body?: unknown) => sendJson<T>("POST", path, body);
+
+export type VideoViewer = Pick<User, "id" | "name" | "email">;
+
+const viewingAccessPath = (nodeId: string) => `/api/nodes/${encodeURIComponent(nodeId)}/viewing-access`;
+export const fetchVideoViewers = (nodeId: string, signal?: AbortSignal) =>
+  sendJson<{ viewers: VideoViewer[] }>("GET", viewingAccessPath(nodeId), undefined, signal);
+export const grantVideoViewer = (nodeId: string, email: string) =>
+  sendJson<VideoViewer>("PUT", viewingAccessPath(nodeId), { email });
+export const revokeVideoViewer = (nodeId: string, userId: string) =>
+  sendJson<void>("DELETE", `${viewingAccessPath(nodeId)}/${encodeURIComponent(userId)}`);
 
 export type InventorySearch = { node_ids: string[]; shelf_ids: string[]; rows: InventoryRow[] };
 

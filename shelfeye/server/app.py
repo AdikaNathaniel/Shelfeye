@@ -31,6 +31,7 @@ from settings import read_settings, router as settings_router
 from shelves import router as shelves_router
 from snapshots import router as snapshots_router
 from readings import router as readings_router
+from viewing_access import router as viewing_access_router, visible_nodes
 from video_counts import public_video_count, router as video_counts_router
 
 log = logging.getLogger("uvicorn.error")
@@ -54,6 +55,7 @@ app.include_router(shelves_router)
 app.include_router(settings_router)
 app.include_router(firewall_router)
 app.include_router(live_router)
+app.include_router(viewing_access_router)
 app.include_router(picks_router)
 app.include_router(wifi_router)
 app.include_router(wifi_device_router)
@@ -157,12 +159,13 @@ def get_events(limit: int = 50):
     return [api_doc(row, id_field="id") for row in rows]
 
 
-@app.get("/api/nodes", dependencies=[Depends(current_user)])
-def get_nodes(response: Response):
+@app.get("/api/nodes")
+def get_nodes(response: Response, user=Depends(current_user)):
     """Every camera: the ones added on the Cameras page (even before their first
     check-in) and the ones reporting with the shared token that haven't been added."""
     db = database()
     response.headers["Cache-Control"] = "private, no-store"
+    visible = visible_nodes(db, user)
     added = camera_names(db)
     rows = {row["_id"]: row for row in db.nodes.find()}
     for node_id in added:
@@ -187,10 +190,11 @@ def get_nodes(response: Response):
             "online": is_online(row),
             "last_pick": row.get("last_pick"),  # the latest pick event sent to it, or None  # worked out here, so the browser's clock doesn't matter
             "live_view": bool(row.get("live_view")),
+            "can_view_video": visible is None or node_id in visible,
             "count_from_video": bool(row.get("count_from_video")),
             "video_count": public_video_count(row),
-            "local_ip": row.get("local_ip") or "",
-            "local_view_url": local_view_url(row),
+            "local_ip": (row.get("local_ip") or "") if user["access_admin"] else "",
+            "local_view_url": local_view_url(row) if user["access_admin"] else "",
             "board_id": row.get("board_id") or "",
             "board_clash": board_clash(row),
             "wifi_ssid": row.get("wifi_ssid") or "",  # the Wi-Fi network it's on

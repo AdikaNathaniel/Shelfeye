@@ -165,7 +165,7 @@ function ShelfCard({ view, label, onSeen }: { view: ShelfViewData; label: string
 }
 
 export default function ShelfViewPage() {
-  const { data, refresh } = useShelfEye();
+  const { data, refresh, user } = useShelfEye();
   const [views, setViews] = useState<ShelfViewData[] | null>(null);
   const [failed, setFailed] = useState(false);
 
@@ -191,8 +191,10 @@ export default function ShelfViewPage() {
   if (!views.length) {
     return (
       <div className="card">
-        <EmptyState icon={<ShelfIcon />} title="No nodes yet">
-          Shelf photos appear here once a node has checked in and counted.
+        <EmptyState icon={<ShelfIcon />} title="No shelf photos available">
+          {user.access_admin
+            ? "Shelf photos appear here once a node has checked in and counted."
+            : "Shelf photos appear for nodes a ShelfEye administrator has approved you to view."}
         </EmptyState>
       </div>
     );
